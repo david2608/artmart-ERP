@@ -1,187 +1,232 @@
 "use client";
 
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 
-type View = "dashboard" | "courses" | "students" | "calendar" | "payments" | "teachers";
+type View = "dashboard" | "courses" | "students" | "calendar" | "finance" | "teachers" | "reminders";
+type Entity = "courses" | "students" | "events" | "finance" | "teachers" | "reminders";
+type Row = { id: string; [key: string]: string | number | undefined };
+type Store = Record<Entity, Row[]>;
 
-type Course = {
-  id: number;
-  name: string;
-  teacher: string;
-  dates: string;
-  schedule: string;
-  students: number;
-  capacity: number;
-  revenue: string;
-  status: "Ակտիվ" | "Գրանցում" | "Պլանավորում";
-  accent: string;
+const fallback: Store = {
+  teachers: [
+    { id: "t1", name: "Ռուբեն Պապ", specialty: "Կավագործություն", email: "ruben@artmart.am", phone: "+374 91 234 115", legalName: "ՌՈՒԲԵՆ ՊԱՊ ԱՁ", taxId: "01234567", bankAccount: "1570001234567890", fee: 240000, paidAmount: 120000, paymentStatus: "partial", status: "active" },
+    { id: "t2", name: "Սարգիս Մնացականյան", specialty: "Օծանելիքի արվեստ", email: "sargis@artmart.am", phone: "+374 99 840 440", legalName: "ՍԱՐԳԻՍ ՄՆԱՑԱԿԱՆՅԱՆ ԱՁ", taxId: "02834116", bankAccount: "1570009876543210", fee: 300000, paidAmount: 300000, paymentStatus: "paid", status: "active" },
+    { id: "t3", name: "Սուրեն Մանվելյան", specialty: "Ֆոտոգրաֆիա", email: "suren@artmart.am", phone: "+374 77 410 500", legalName: "ՍՈՒՐԵՆ ՄԱՆՎԵԼՅԱՆ ԱՁ", taxId: "01422891", bankAccount: "2050023456781001", fee: 280000, paidAmount: 0, paymentStatus: "unpaid", status: "active" },
+    { id: "t4", name: "Գոռ Մալյան", specialty: "Հայկական տառարվեստ", email: "gor@artmart.am", phone: "+374 95 103 405", legalName: "ԳՈՌ ՄԱԼՅԱՆ ԱՁ", taxId: "01995342", bankAccount: "2050098765431002", fee: 210000, paidAmount: 0, paymentStatus: "unpaid", status: "active" },
+  ],
+  courses: [
+    { id: "c1", name: "Կավագործություն", teacherId: "t1", durationWeeks: 8, startDate: "2026-07-13", endDate: "2026-08-31", capacity: 12, defaultClassMinutes: 120, location: "artmart studio", status: "active", program: "Նյութեր և գործիքներ; ձև և տեքստուրա; գեղարվեստական լեզու", assignments: "Ստեղծել առաջին աշխատանքը" },
+    { id: "c2", name: "Օծանելիքի արվեստ", teacherId: "t2", durationWeeks: 6, startDate: "2026-07-20", endDate: "2026-08-24", capacity: 10, defaultClassMinutes: 180, location: "artmart studio", status: "active", program: "Նոտաներ; կոմպոզիցիա; անհատական բույր", assignments: "Անհատական բույրի բրիֆ" },
+    { id: "c3", name: "Ֆոտոգրաֆիա", teacherId: "t3", durationWeeks: 6, startDate: "2026-09-05", endDate: "2026-10-18", capacity: 15, defaultClassMinutes: 120, location: "Abovyan studio", status: "enrollment", program: "Լույս; կոմպոզիցիա; պատմություն", assignments: "Քաղաքային ֆոտոշարք" },
+    { id: "c4", name: "Հայկական տառարվեստ", teacherId: "t4", durationWeeks: 6, startDate: "2026-09-12", endDate: "2026-10-17", capacity: 10, defaultClassMinutes: 120, location: "artmart studio", status: "enrollment", program: "Կառուցվածք; ռիթմ; լիգատուրա", assignments: "Անհատական բառաշար" },
+  ],
+  students: [
+    { id: "s1", name: "Անի Մկրտչյան", email: "ani.mk@gmail.com", phone: "+374 95 441 230", passport: "AN0645211", instagram: "@ani.makes", courseId: "c1", status: "active", historyNote: "7/8 դաս, ակտիվ մասնակցություն" },
+    { id: "s2", name: "Նարեկ Սարգսյան", email: "narek.s@gmail.com", phone: "+374 98 260 188", passport: "", instagram: "@narek.frames", courseId: "c3", status: "enrolled", historyNote: "Գրանցվել է Instagram-ից" },
+    { id: "s3", name: "Մարի Ղազարյան", email: "mari.g@gmail.com", phone: "+374 77 903 561", passport: "AM0477102", instagram: "@marig", courseId: "c2", status: "active", historyNote: "Վճարման հիշեցում ուղարկել" },
+    { id: "s4", name: "Էլինա Պետրոսյան", email: "elina.p@gmail.com", phone: "+374 43 885 214", passport: "", instagram: "@elina.lettering", courseId: "c4", status: "enrolled", historyNote: "Գրանցվել է բաց դասից" },
+    { id: "s5", name: "Դավիթ Հարությունյան", email: "davit.h@gmail.com", phone: "+374 91 335 770", passport: "", instagram: "@davo.clay", courseId: "c1", status: "active", historyNote: "6/8 դաս" },
+    { id: "s6", name: "Լիլիթ Ավագյան", email: "lilit.a@gmail.com", phone: "+374 55 601 442", passport: "AN0294312", instagram: "@lilit.scents", courseId: "c2", status: "active", historyNote: "6/6 դաս, վճարումը ամբողջական" },
+  ],
+  finance: [
+    { id: "f1", kind: "income", category: "student_payment", amount: 105000, date: "2026-08-16", counterpartyType: "student", counterpartyId: "s6", status: "paid", note: "Օծանելիքի արվեստ — ամբողջական վճարում" },
+    { id: "f2", kind: "income", category: "student_payment", amount: 72000, date: "2026-08-15", counterpartyType: "student", counterpartyId: "s1", status: "paid", note: "Կավագործություն" },
+    { id: "f3", kind: "income", category: "student_payment", amount: 105000, date: "2026-08-14", counterpartyType: "student", counterpartyId: "s3", status: "overdue", note: "Օծանելիքի արվեստ" },
+    { id: "f4", kind: "income", category: "student_payment", amount: 35000, date: "2026-08-12", counterpartyType: "student", counterpartyId: "s2", status: "partial", note: "Ֆոտոգրաֆիա — կանխավճար" },
+    { id: "f5", kind: "expense", category: "teacher_fee", amount: 120000, date: "2026-08-20", counterpartyType: "teacher", counterpartyId: "t1", status: "planned", note: "Ռուբեն Պապ — հոնորարի 2-րդ մաս" },
+    { id: "f6", kind: "expense", category: "advertising", amount: 90000, date: "2026-08-18", counterpartyType: "course", counterpartyId: "c3", status: "planned", note: "Ֆոտոգրաֆիայի գովազդ" },
+  ],
+  events: [
+    { id: "e1", title: "Ֆոտոգրաֆիա — Դաս 1", courseId: "c3", teacherId: "t3", startAt: "2026-08-18T19:00", endAt: "2026-08-18T21:00", location: "Abovyan studio", status: "scheduled", syncStatus: "local" },
+    { id: "e2", title: "Թիմի պլանավորում", courseId: "", teacherId: "", startAt: "2026-08-19T11:00", endAt: "2026-08-19T12:00", location: "artmart studio", status: "scheduled", syncStatus: "local" },
+    { id: "e3", title: "Ֆոտոգրաֆիա — Դաս 2", courseId: "c3", teacherId: "t3", startAt: "2026-08-20T19:00", endAt: "2026-08-20T21:00", location: "Abovyan studio", status: "scheduled", syncStatus: "local" },
+    { id: "e4", title: "Օծանելիքի արվեստ", courseId: "c2", teacherId: "t2", startAt: "2026-08-22T12:00", endAt: "2026-08-22T15:00", location: "artmart studio", status: "scheduled", syncStatus: "local" },
+    { id: "e5", title: "Կավագործություն", courseId: "c1", teacherId: "t1", startAt: "2026-08-23T14:00", endAt: "2026-08-23T16:00", location: "artmart studio", status: "scheduled", syncStatus: "local" },
+  ],
+  reminders: [
+    { id: "r1", title: "Միացնել Ֆոտոգրաֆիայի գովազդը", dueAt: "2026-08-17T16:00", repeatRule: "once", linkedType: "course", linkedId: "c3", status: "open", priority: "high" },
+    { id: "r2", title: "Վճարել Ռուբեն Պապի հոնորարը", dueAt: "2026-08-18T12:00", repeatRule: "once", linkedType: "teacher", linkedId: "t1", status: "open", priority: "high" },
+    { id: "r3", title: "Ուղարկել վճարման հիշեցումները", dueAt: "2026-08-17T15:00", repeatRule: "weekly", linkedType: "finance", linkedId: "", status: "open", priority: "normal" },
+    { id: "r4", title: "Ստուգել նոր կուրսի գրանցումները", dueAt: "2026-08-24T11:00", repeatRule: "weekly", linkedType: "course", linkedId: "c4", status: "open", priority: "normal" },
+  ],
 };
 
-const initialCourses: Course[] = [
-  { id: 1, name: "Կավագործություն", teacher: "Ռուբեն Պապ", dates: "13 հուլ — 31 օգս", schedule: "Կիր · 14:00", students: 10, capacity: 12, revenue: "720,000 ֏", status: "Ակտիվ", accent: "#ff6b43" },
-  { id: 2, name: "Օծանելիքի արվեստ", teacher: "Սարգիս Մնացականյան", dates: "20 հուլ — 24 օգս", schedule: "Շբթ · 12:00", students: 8, capacity: 10, revenue: "840,000 ֏", status: "Ակտիվ", accent: "#8c6cf1" },
-  { id: 3, name: "Ֆոտոգրաֆիա", teacher: "Սուրեն Մանվելյան", dates: "05 սեպ — 18 հոկ", schedule: "Երք, Հնգ · 19:00", students: 7, capacity: 15, revenue: "490,000 ֏", status: "Գրանցում", accent: "#2c9c75" },
-  { id: 4, name: "Հայկական տառարվեստ", teacher: "Գոռ Մալյան", dates: "12 սեպ — 17 հոկ", schedule: "Շբթ · 15:00", students: 5, capacity: 10, revenue: "350,000 ֏", status: "Գրանցում", accent: "#e1a62b" },
-];
-
-const students = [
-  { name: "Անի Մկրտչյան", initials: "ԱՄ", course: "Կավագործություն", phone: "+374 95 441 230", attendance: "7 / 8", payment: "Վճարված", amount: "72,000 ֏" },
-  { name: "Նարեկ Սարգսյան", initials: "ՆՍ", course: "Ֆոտոգրաֆիա", phone: "+374 98 260 188", attendance: "—", payment: "Կանխավճար", amount: "35,000 ֏" },
-  { name: "Մարի Ղազարյան", initials: "ՄՂ", course: "Օծանելիքի արվեստ", phone: "+374 77 903 561", attendance: "5 / 6", payment: "Ուշացած", amount: "105,000 ֏" },
-  { name: "Էլինա Պետրոսյան", initials: "ԷՊ", course: "Հայկական տառարվեստ", phone: "+374 43 885 214", attendance: "—", payment: "Վճարված", amount: "70,000 ֏" },
-  { name: "Դավիթ Հարությունյան", initials: "ԴՀ", course: "Կավագործություն", phone: "+374 91 335 770", attendance: "6 / 8", payment: "Ուշացած", amount: "36,000 ֏" },
-  { name: "Լիլիթ Ավագյան", initials: "ԼԱ", course: "Օծանելիքի արվեստ", phone: "+374 55 601 442", attendance: "6 / 6", payment: "Վճարված", amount: "105,000 ֏" },
-];
-
-const payments = [
-  { student: "Լիլիթ Ավագյան", course: "Օծանելիքի արվեստ", date: "16 օգոստոս", amount: "105,000 ֏", method: "Փոխանցում", status: "Վճարված" },
-  { student: "Անի Մկրտչյան", course: "Կավագործություն", date: "15 օգոստոս", amount: "72,000 ֏", method: "Կանխիկ", status: "Վճարված" },
-  { student: "Մարի Ղազարյան", course: "Օծանելիքի արվեստ", date: "14 օգոստոս", amount: "105,000 ֏", method: "—", status: "Ուշացած" },
-  { student: "Նարեկ Սարգսյան", course: "Ֆոտոգրաֆիա", date: "12 օգոստոս", amount: "35,000 ֏", method: "Քարտ", status: "Կանխավճար" },
-  { student: "Դավիթ Հարությունյան", course: "Կավագործություն", date: "10 օգոստոս", amount: "36,000 ֏", method: "—", status: "Ուշացած" },
-];
+const labels: Record<string, string> = {
+  active: "Ակտիվ", enrollment: "Գրանցում", planning: "Պլանավորում", completed: "Ավարտված", paused: "Դադարեցված", enrolled: "Գրանցված", inactive: "Պասիվ",
+  paid: "Վճարված", partial: "Մասնակի", unpaid: "Չվճարված", overdue: "Ուշացած", planned: "Պլանավորված", cancelled: "Չեղարկված", scheduled: "Պլանավորված",
+  income: "Մուտք", expense: "Ծախս", open: "Բաց", done: "Կատարված", once: "Մեկ անգամ", daily: "Ամեն օր", weekly: "Ամեն շաբաթ", monthly: "Ամեն ամիս", high: "Բարձր", normal: "Սովորական",
+  student_payment: "Ուսանողի վճարում", teacher_fee: "Դասավանդողի հոնորար", advertising: "Գովազդ", rent: "Տարածքի վարձ", materials: "Նյութեր", other: "Այլ",
+};
 
 const nav: { id: View; label: string; mark: string }[] = [
-  { id: "dashboard", label: "Գլխավոր", mark: "⌂" },
-  { id: "courses", label: "Դասընթացներ", mark: "◫" },
-  { id: "students", label: "Ուսանողներ", mark: "◉" },
-  { id: "calendar", label: "Օրացույց", mark: "□" },
-  { id: "payments", label: "Վճարումներ", mark: "֏" },
-  { id: "teachers", label: "Դասավանդողներ", mark: "◇" },
+  { id: "dashboard", label: "Գլխավոր", mark: "⌂" }, { id: "courses", label: "Դասընթացներ", mark: "◫" }, { id: "students", label: "Ուսանողներ", mark: "◉" },
+  { id: "calendar", label: "Օրացույց", mark: "□" }, { id: "finance", label: "Ֆինանսներ", mark: "֏" }, { id: "teachers", label: "Դասավանդողներ", mark: "◇" }, { id: "reminders", label: "Հիշեցումներ", mark: "◌" },
 ];
 
-const pageTitles: Record<View, { title: string; subtitle: string }> = {
-  dashboard: { title: "Բարի օր, Դավիթ", subtitle: "Ահա թե ինչ է կատարվում artmart-ում այսօր։" },
-  courses: { title: "Դասընթացներ", subtitle: "Պլանավորիր և կառավարիր դպրոցի բոլոր ծրագրերը։" },
-  students: { title: "Ուսանողներ", subtitle: "Մի տեղում՝ կոնտակտները, հաճախելիությունը և վճարումները։" },
-  calendar: { title: "Օրացույց", subtitle: "Դասերի և կարևոր գործողությունների ընդհանուր գրաֆիկը։" },
-  payments: { title: "Վճարումներ", subtitle: "Հետևիր մուտքերին, պարտքերին և սպասվող վճարումներին։" },
-  teachers: { title: "Դասավանդողներ", subtitle: "Դասընթացներ, գրաֆիկ և վճարման պայմաններ։" },
+const pageTitles: Record<View, [string, string]> = {
+  dashboard: ["Բարի օր, Դավիթ", "Այսօրվա առաջնահերթությունները և դպրոցի իրական պատկերը։"], courses: ["Դասընթացներ", "Ծրագիր, դասացուցակ, վայրեր, առաջադրանքներ և խմբեր։"],
+  students: ["Ուսանողներ", "Անձնական տվյալներ, պատմություն, վճարումներ և հաղորդակցություն։"], calendar: ["Ընդհանուր օրացույց", "Դասերը, հանդիպումները և ժամկետները՝ մեկ տեղում։"],
+  finance: ["Ֆինանսներ", "Մուտքեր, ծախսեր, պարտքեր և հաշվապահական արտահանում։"], teachers: ["Դասավանդողներ", "Հոնորարներ, իրավաբանական տվյալներ և ակտիվ դասընթացներ։"],
+  reminders: ["Հիշեցումների կենտրոն", "Այսօր, վաղը և պարբերաբար կրկնվող գործողությունները։"],
 };
 
 export default function Home() {
   const [view, setView] = useState<View>("dashboard");
-  const [courses, setCourses] = useState(initialCourses);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [search, setSearch] = useState("");
-  const [noticeOpen, setNoticeOpen] = useState(false);
-  const [dismissed, setDismissed] = useState<number[]>([]);
+  const [filter, setFilter] = useState("all");
+  const [store, setStore] = useState<Store>(fallback);
+  const [dialog, setDialog] = useState<{ entity: Entity; row?: Row } | null>(null);
+  const [studentProfile, setStudentProfile] = useState<Row | null>(null);
   const [mobileNav, setMobileNav] = useState(false);
+  const [toast, setToast] = useState("");
 
-  const visibleStudents = useMemo(() => {
-    const term = search.trim().toLocaleLowerCase("hy-AM");
-    if (!term) return students;
-    return students.filter((student) => `${student.name} ${student.course} ${student.phone}`.toLocaleLowerCase("hy-AM").includes(term));
-  }, [search]);
+  useEffect(() => {
+    let alive = true;
+    Promise.all((Object.keys(fallback) as Entity[]).map(async (entity) => {
+      const response = await fetch(`/api/records?entity=${entity}`);
+      if (!response.ok) throw new Error("load");
+      return [entity, (await response.json()).rows as Row[]] as const;
+    })).then((parts) => { if (alive) setStore(Object.fromEntries(parts) as Store); }).catch(() => undefined);
+    return () => { alive = false; };
+  }, []);
 
-  function createCourse(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const name = String(form.get("name") || "Նոր դասընթաց");
-    const teacher = String(form.get("teacher") || "Չնշված");
-    const capacity = Number(form.get("capacity") || 10);
-    const start = String(form.get("start") || "Ամսաթիվը նշված չէ");
-    setCourses((current) => [...current, { id: Date.now(), name, teacher, dates: start, schedule: "Գրաֆիկը նշված չէ", students: 0, capacity, revenue: "0 ֏", status: "Պլանավորում", accent: "#3867e8" }]);
-    setModalOpen(false);
-    setView("courses");
+  function go(next: View, nextFilter = "all") { setView(next); setFilter(nextFilter); setMobileNav(false); }
+  function flash(message: string) { setToast(message); window.setTimeout(() => setToast(""), 2800); }
+
+  async function save(entity: Entity, data: Record<string, string | number>, id?: string) {
+    const localId = id ?? `local-${Date.now()}`;
+    const localRow = { ...(id ? store[entity].find((row) => row.id === id) : {}), ...data, id: localId } as Row;
+    setStore((current) => ({ ...current, [entity]: id ? current[entity].map((row) => row.id === id ? localRow : row) : [localRow, ...current[entity]] }));
+    setDialog(null);
+    try {
+      const response = await fetch(`/api/records?entity=${entity}`, { method: id ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(id ? { id, data } : data) });
+      if (!response.ok) throw new Error("save");
+      const saved = (await response.json()).row as Row;
+      setStore((current) => ({ ...current, [entity]: current[entity].map((row) => row.id === localId ? saved : row) }));
+      flash(id ? "Փոփոխությունները պահպանված են" : "Նոր գրառումը ստեղծված է");
+    } catch { flash("Պահպանվեց այս դիտման մեջ․ բազայի կապը ստուգվում է"); }
   }
 
-  const attention = [
-    { id: 1, kind: "payment", title: "4 ուշացած վճարում", meta: "Ընդհանուր՝ 282,000 ֏", action: "Տեսնել" },
-    { id: 2, kind: "calendar", title: "Վաղվա դասի թեման լրացված չէ", meta: "Կավագործություն · 14:00", action: "Լրացնել" },
-    { id: 3, kind: "warning", title: "Գրանցումների ցածր քանակ", meta: "Տառարվեստ · 5 / 10 տեղ", action: "Բացել" },
-  ].filter((item) => !dismissed.includes(item.id));
+  async function remove(entity: Entity, id: string) {
+    if (!window.confirm("Հաստատե՞լ ջնջումը")) return;
+    setStore((current) => ({ ...current, [entity]: current[entity].filter((row) => row.id !== id) }));
+    try { await fetch(`/api/records?entity=${entity}&id=${id}`, { method: "DELETE" }); } catch { /* optimistic fallback */ }
+    flash("Գրառումը ջնջված է");
+  }
 
-  return (
-    <div className="app-shell">
-      <aside className={`sidebar ${mobileNav ? "sidebar-open" : ""}`}>
-        <div className="brand"><span className="brand-mark">a</span><span>artmart<span className="brand-os">OS</span></span></div>
-        <nav className="main-nav" aria-label="Գլխավոր նավիգացիա">
-          <p className="nav-label">ԱՇԽԱՏԱՆՔԱՅԻՆ ՏԱՐԱԾՔ</p>
-          {nav.map((item) => <button key={item.id} className={`nav-item ${view === item.id ? "active" : ""}`} onClick={() => { setView(item.id); setMobileNav(false); }}><span className="nav-icon" aria-hidden="true">{item.mark}</span>{item.label}{item.id === "payments" && <span className="nav-count">4</span>}</button>)}
-        </nav>
-        <div className="sidebar-bottom">
-          <button className="support-card" onClick={() => setView("dashboard")}><span className="support-icon">?</span><span><b>Օգնության կարիք կա՞</b><small>Գրել աջակցության թիմին</small></span></button>
-          <div className="profile-row"><div className="avatar dark">ԴՊ</div><div><b>Դավիթ Պեդանյան</b><small>Founder · Admin</small></div><span className="more">•••</span></div>
-        </div>
-      </aside>
+  const quickEntity: Entity = view === "students" ? "students" : view === "calendar" ? "events" : view === "finance" ? "finance" : view === "teachers" ? "teachers" : view === "reminders" ? "reminders" : "courses";
 
-      <main className="content">
-        <header className="topbar">
-          <button className="menu-button" aria-label="Բացել մենյուն" onClick={() => setMobileNav(!mobileNav)}>☰</button>
-          <div className="page-heading"><h1>{pageTitles[view].title}</h1><p>{pageTitles[view].subtitle}</p></div>
-          <div className="top-actions">
-            <div className="notification-wrap"><button className="icon-button" aria-label="Ծանուցումներ" onClick={() => setNoticeOpen(!noticeOpen)}>♢<span className="notif-dot" /></button>{noticeOpen && <div className="notice-popover"><b>Ծանուցումներ</b><p>4 վճարում սպասում է գործողության։</p><p>Վաղը ունեք 2 դաս։</p></div>}</div>
-            <button className="primary-button" onClick={() => setModalOpen(true)}><span>＋</span> Նոր դասընթաց</button>
-          </div>
-        </header>
+  return <div className="app-shell">
+    <aside className={`sidebar ${mobileNav ? "sidebar-open" : ""}`}>
+      <div className="brand"><span className="brand-mark">a</span><span>artmart<span className="brand-os">OS</span></span></div>
+      <nav className="main-nav" aria-label="Գլխավոր նավիգացիա"><p className="nav-label">ԱՇԽԱՏԱՆՔԱՅԻՆ ՏԱՐԱԾՔ</p>{nav.map((item) => <button key={item.id} className={`nav-item ${view === item.id ? "active" : ""}`} onClick={() => go(item.id)}><span className="nav-icon">{item.mark}</span>{item.label}{item.id === "reminders" && <span className="nav-count">{store.reminders.filter((r) => r.status === "open").length}</span>}</button>)}</nav>
+      <div className="sidebar-bottom"><div className="integration-mini"><span>G</span><div><b>Google Calendar</b><small>Հաջորդ ինտեգրում</small></div><i>Պլան</i></div><div className="profile-row"><div className="avatar dark">ԴՊ</div><div><b>Դավիթ Պեդանյան</b><small>Founder · Admin</small></div><span className="more">•••</span></div></div>
+    </aside>
 
-        {view === "dashboard" && <Dashboard courses={courses} attention={attention} onDismiss={(id) => setDismissed((d) => [...d, id])} setView={setView} />}
-        {view === "courses" && <Courses courses={courses} onCreate={() => setModalOpen(true)} />}
-        {view === "students" && <Students rows={visibleStudents} search={search} setSearch={setSearch} />}
-        {view === "calendar" && <Calendar />}
-        {view === "payments" && <Payments />}
-        {view === "teachers" && <Teachers />}
-      </main>
-
-      {mobileNav && <button className="nav-backdrop" aria-label="Փակել մենյուն" onClick={() => setMobileNav(false)} />}
-      {modalOpen && <CourseModal onClose={() => setModalOpen(false)} onSubmit={createCourse} />}
-    </div>
-  );
+    <main className="content">
+      <header className="topbar"><button className="menu-button" onClick={() => setMobileNav(!mobileNav)}>☰</button><div className="page-heading"><h1>{pageTitles[view][0]}</h1><p>{pageTitles[view][1]}</p></div><div className="top-actions"><button className="icon-button" onClick={() => go("reminders")}>◌<span className="notif-dot" /></button><button className="primary-button" onClick={() => setDialog({ entity: quickEntity })}><span>＋</span> Ավելացնել</button></div></header>
+      {view === "dashboard" && <Dashboard store={store} go={go} />}
+      {view === "courses" && <Courses rows={store.courses} students={store.students} teachers={store.teachers} filter={filter} setFilter={setFilter} edit={(row) => setDialog({ entity: "courses", row })} remove={(id) => remove("courses", id)} status={(row, value) => save("courses", { status: value }, row.id)} />}
+      {view === "students" && <Students rows={store.students} courses={store.courses} finance={store.finance} filter={filter} setFilter={setFilter} profile={setStudentProfile} edit={(row) => setDialog({ entity: "students", row })} remove={(id) => remove("students", id)} status={(row, value) => save("students", { status: value }, row.id)} />}
+      {view === "calendar" && <Calendar rows={store.events} courses={store.courses} edit={(row) => setDialog({ entity: "events", row })} remove={(id) => remove("events", id)} status={(row, value) => save("events", { status: value }, row.id)} connect={() => flash("Google Calendar-ի իրական sync-ը հաջորդ integration փուլում է")} />}
+      {view === "finance" && <Finance rows={store.finance} store={store} filter={filter} setFilter={setFilter} edit={(row) => setDialog({ entity: "finance", row })} remove={(id) => remove("finance", id)} status={(row, value) => save("finance", { status: value }, row.id)} />}
+      {view === "teachers" && <Teachers rows={store.teachers} courses={store.courses} edit={(row) => setDialog({ entity: "teachers", row })} remove={(id) => remove("teachers", id)} patch={(row, data) => save("teachers", data, row.id)} />}
+      {view === "reminders" && <Reminders rows={store.reminders} filter={filter} setFilter={setFilter} edit={(row) => setDialog({ entity: "reminders", row })} remove={(id) => remove("reminders", id)} status={(row, value) => save("reminders", { status: value }, row.id)} />}
+    </main>
+    {mobileNav && <button className="nav-backdrop" onClick={() => setMobileNav(false)} />}
+    {dialog && <RecordDialog entity={dialog.entity} row={dialog.row} store={store} close={() => setDialog(null)} submit={(data) => save(dialog.entity, data, dialog.row?.id)} />}
+    {studentProfile && <StudentDrawer student={studentProfile} store={store} close={() => setStudentProfile(null)} edit={() => { setDialog({ entity: "students", row: studentProfile }); setStudentProfile(null); }} />}
+    {toast && <div className="toast">✓ {toast}</div>}
+  </div>;
 }
 
-function Dashboard({ courses, attention, onDismiss, setView }: { courses: Course[]; attention: { id: number; kind: string; title: string; meta: string; action: string }[]; onDismiss: (id: number) => void; setView: (view: View) => void }) {
-  return <div className="dashboard page-body">
+function Dashboard({ store, go }: { store: Store; go: (view: View, filter?: string) => void }) {
+  const income = sum(store.finance.filter((r) => r.kind === "income" && r.status === "paid"));
+  const expense = sum(store.finance.filter((r) => r.kind === "expense" && r.status === "paid"));
+  const openReminders = store.reminders.filter((r) => r.status === "open");
+  return <div className="page-body">
     <section className="metric-grid">
-      <Metric label="Ակտիվ դասընթացներ" value={String(courses.filter((c) => c.status === "Ակտիվ").length)} note="+2 այս ամիս" tone="blue" spark={[20, 28, 25, 41, 38, 55, 64]} />
-      <Metric label="Ակտիվ ուսանողներ" value="38" note="+8.6% նախորդ ամսից" tone="green" spark={[18, 24, 29, 26, 41, 46, 54]} />
-      <Metric label="Ամսվա եկամուտ" value="1.84M ֏" note="+12.4% նախորդ ամսից" tone="purple" spark={[20, 32, 28, 38, 46, 42, 61]} />
-      <Metric label="Սպասվող վճարումներ" value="282K ֏" note="4 ուսանող" tone="orange" spark={[44, 38, 42, 31, 34, 27, 21]} />
+      <Metric label="Ակտիվ դասընթացներ" value={String(store.courses.filter((r) => r.status === "active").length)} note="Տեսնել ակտիվները" tone="blue" onClick={() => go("courses", "active")} />
+      <Metric label="Ակտիվ ուսանողներ" value={String(store.students.filter((r) => r.status === "active").length)} note="Բացել ցուցակը" tone="green" onClick={() => go("students", "active")} />
+      <Metric label="Փաստացի մուտքեր" value={money(income)} note={`Մաքուր՝ ${money(income - expense)}`} tone="purple" onClick={() => go("finance", "income")} />
+      <Metric label="Ուշացած վճարումներ" value={money(sum(store.finance.filter((r) => r.status === "overdue")))} note={`${store.finance.filter((r) => r.status === "overdue").length} բաց գրառում`} tone="orange" onClick={() => go("finance", "overdue")} />
     </section>
-
     <section className="dashboard-grid">
-      <div className="card attention-card"><CardHead title="Պահանջում է ուշադրություն" meta={attention.length ? `${attention.length} բաց գործողություն` : "Ամեն ինչ կարգին է"} /><div className="attention-list">
-        {attention.length === 0 && <div className="empty-state"><span>✓</span><b>Բոլոր գործողությունները կատարված են</b></div>}
-        {attention.map((item) => <div className="attention-row" key={item.id}><span className={`attention-icon ${item.kind}`}>{item.kind === "payment" ? "֏" : item.kind === "calendar" ? "□" : "!"}</span><span className="attention-copy"><b>{item.title}</b><small>{item.meta}</small></span><button className="text-button" onClick={() => item.kind === "payment" ? setView("payments") : item.kind === "calendar" ? setView("calendar") : setView("courses")}>{item.action} →</button><button className="dismiss" aria-label="Նշել որպես կատարված" onClick={() => onDismiss(item.id)}>✓</button></div>)}
-      </div></div>
-      <div className="card schedule-card"><CardHead title="Այս շաբաթ" meta="17 — 23 օգոստոս" action="Օրացույց" onAction={() => setView("calendar")} /><div className="schedule-list"><Schedule date="18" day="ԵՐՔ" time="19:00" title="Ֆոտոգրաֆիա" teacher="Սուրեն Մանվելյան" color="#2c9c75" /><Schedule date="20" day="ՀՆԳ" time="19:00" title="Ֆոտոգրաֆիա" teacher="Սուրեն Մանվելյան" color="#2c9c75" /><Schedule date="22" day="ՇԲԹ" time="12:00" title="Օծանելիքի արվեստ" teacher="Սարգիս Մնացականյան" color="#8c6cf1" /><Schedule date="23" day="ԿԻՐ" time="14:00" title="Կավագործություն" teacher="Ռուբեն Պապ" color="#ff6b43" /></div></div>
+      <div className="card attention-card"><CardHead title="Այսօր և վաղը" meta={`${openReminders.length} ակտիվ հիշեցում`} action="Բոլորը" onAction={() => go("reminders", "open")} /><div className="attention-list">{openReminders.slice(0, 4).map((r) => <button className="attention-row attention-link" key={r.id} onClick={() => go("reminders", "open")}><span className={`attention-icon ${r.priority === "high" ? "warning" : "calendar"}`}>{r.priority === "high" ? "!" : "◌"}</span><span className="attention-copy"><b>{r.title}</b><small>{dateTime(String(r.dueAt))} · {labels[String(r.repeatRule)]}</small></span><span className="text-button">Բացել →</span></button>)}</div></div>
+      <div className="card"><CardHead title="Մոտակա դասերը" meta="Օրացույցից" action="Օրացույց" onAction={() => go("calendar")} /><div className="schedule-list">{store.events.slice(0, 4).map((event) => <div className="schedule-row" key={event.id}><div className="date-box"><small>{String(event.startAt).slice(5, 7)}</small><b>{String(event.startAt).slice(8, 10)}</b></div><span className="schedule-line" /><div className="schedule-copy"><b>{event.title}</b><small>{event.location}</small></div><time>{String(event.startAt).slice(11, 16)}</time></div>)}</div></div>
     </section>
-
-    <section className="dashboard-grid lower">
-      <div className="card course-progress-card"><CardHead title="Դասընթացների զբաղվածություն" meta="Ընթացիկ և գրանցման փուլ" action="Բոլորը" onAction={() => setView("courses")} /><div className="progress-table">{courses.slice(0, 4).map((course) => <div className="progress-row" key={course.id}><span className="course-dot" style={{ background: course.accent }} /><span className="course-name"><b>{course.name}</b><small>{course.teacher}</small></span><span className="progress-track"><span style={{ width: `${Math.min((course.students / course.capacity) * 100, 100)}%`, background: course.accent }} /></span><b className="capacity">{course.students}<small> / {course.capacity}</small></b></div>)}</div></div>
-      <div className="card revenue-card"><CardHead title="Եկամուտ" meta="Վերջին 6 ամիս" /><div className="revenue-summary"><b>7.42M ֏</b><span>↑ 18.2%</span></div><div className="bar-chart" aria-label="Ամսական եկամտի գրաֆիկ">{[42, 58, 49, 72, 64, 88].map((height, i) => <div className="bar-col" key={i}><span style={{ height: `${height}%` }} /><small>{["Մար", "Ապր", "Մայ", "Հուն", "Հուլ", "Օգս"][i]}</small></div>)}</div></div>
+    <section className="dashboard-grid lower"><div className="card"><CardHead title="Դասընթացների զբաղվածություն" meta="Իրական խմբերի չափ" action="Կառավարել" onAction={() => go("courses")} /><div className="progress-table">{store.courses.slice(0, 5).map((course) => { const count = store.students.filter((s) => s.courseId === course.id).length; return <button className="progress-row progress-link" key={course.id} onClick={() => go("courses", String(course.status))}><span className="course-dot" /><span className="course-name"><b>{course.name}</b><small>{teacherName(store.teachers, String(course.teacherId))}</small></span><span className="progress-track"><span style={{ width: `${Math.min(count / Number(course.capacity) * 100, 100)}%` }} /></span><b className="capacity">{count}<small> / {course.capacity}</small></b></button>; })}</div></div>
+      <div className="card finance-mini"><CardHead title="Ֆինանսական պատկեր" meta="Փաստացի + պլանավորված" action="Ֆինանսներ" onAction={() => go("finance")} /><div className="finance-ring" style={{ "--split": `${Math.min((income / Math.max(income + expense, 1)) * 100, 100)}%` } as React.CSSProperties}><span><b>{money(income - expense)}</b><small>մաքուր</small></span></div><div className="legend"><span><i className="green-dot" />Մուտք <b>{money(income)}</b></span><span><i className="orange-dot" />Ծախս <b>{money(expense)}</b></span></div></div>
     </section>
   </div>;
 }
 
-function Metric({ label, value, note, tone, spark }: { label: string; value: string; note: string; tone: string; spark: number[] }) { return <article className="metric-card"><p>{label}</p><div className="metric-main"><b>{value}</b><div className={`spark ${tone}`}>{spark.map((v, i) => <span key={i} style={{ height: `${v}%` }} />)}</div></div><small className={tone === "orange" ? "neutral-note" : "positive-note"}>{note}</small></article>; }
+function Metric({ label, value, note, tone, onClick }: { label: string; value: string; note: string; tone: string; onClick: () => void }) { return <button className={`metric-card clickable ${tone}`} onClick={onClick}><p>{label}</p><div className="metric-main"><b>{value}</b><span>↗</span></div><small>{note}</small></button>; }
 function CardHead({ title, meta, action, onAction }: { title: string; meta: string; action?: string; onAction?: () => void }) { return <div className="card-head"><div><h2>{title}</h2><p>{meta}</p></div>{action && <button onClick={onAction}>{action} →</button>}</div>; }
-function Schedule({ date, day, time, title, teacher, color }: { date: string; day: string; time: string; title: string; teacher: string; color: string }) { return <div className="schedule-row"><div className="date-box"><small>{day}</small><b>{date}</b></div><span className="schedule-line" style={{ background: color }} /><div className="schedule-copy"><b>{title}</b><small>{teacher}</small></div><time>{time}</time></div>; }
 
-function Courses({ courses, onCreate }: { courses: Course[]; onCreate: () => void }) {
-  const [status, setStatus] = useState("Բոլորը");
-  const shown = status === "Բոլորը" ? courses : courses.filter((course) => course.status === status);
-  return <div className="page-body list-page"><div className="toolbar"><div className="segmented">{["Բոլորը", "Ակտիվ", "Գրանցում", "Պլանավորում"].map((item) => <button key={item} className={status === item ? "selected" : ""} onClick={() => setStatus(item)}>{item}</button>)}</div><button className="secondary-button" onClick={onCreate}>＋ Ավելացնել</button></div><div className="course-card-grid">{shown.map((course) => <article className="course-card" key={course.id}><div className="course-card-top" style={{ background: `${course.accent}18` }}><span className="course-glyph" style={{ color: course.accent }}>{course.name.slice(0, 1)}</span><span className={`status-pill ${course.status === "Ակտիվ" ? "active" : course.status === "Գրանցում" ? "enrolling" : "planning"}`}>{course.status}</span></div><div className="course-card-body"><h2>{course.name}</h2><p>{course.teacher}</p><div className="course-meta"><span>◷ {course.dates}</span><span>□ {course.schedule}</span></div><div className="occupancy"><span><b>{course.students}</b> / {course.capacity} ուսանող</span><b>{course.revenue}</b></div><div className="progress-track"><span style={{ width: `${Math.min((course.students / course.capacity) * 100, 100)}%`, background: course.accent }} /></div></div></article>)}</div></div>;
+function Courses({ rows, students, teachers, filter, setFilter, edit, remove, status }: { rows: Row[]; students: Row[]; teachers: Row[]; filter: string; setFilter: (v: string) => void; edit: (r: Row) => void; remove: (id: string) => void; status: (r: Row, v: string) => void }) {
+  const shown = filter === "all" ? rows : rows.filter((r) => r.status === filter);
+  return <div className="page-body"><ToolbarFilter value={filter} setValue={setFilter} options={["all", "active", "enrollment", "planning", "completed"]} /><div className="course-card-grid">{shown.map((course) => { const count = students.filter((s) => s.courseId === course.id).length; return <article className="course-card" key={course.id}><div className="course-card-top"><span className="course-glyph">{String(course.name).slice(0, 1)}</span><StatusSelect value={String(course.status)} options={["planning", "enrollment", "active", "completed", "paused"]} onChange={(v) => status(course, v)} /></div><div className="course-card-body"><h2>{course.name}</h2><p>{teacherName(teachers, String(course.teacherId))}</p><div className="course-meta"><span>◷ {course.durationWeeks} շաբաթ · {course.defaultClassMinutes} րոպե</span><span>□ {course.startDate} — {course.endDate}</span><span>⌖ {course.location}</span></div><div className="occupancy"><span><b>{count}</b> / {course.capacity} ուսանող</span><b>{Math.round(count / Number(course.capacity) * 100)}%</b></div><div className="progress-track"><span style={{ width: `${Math.min(count / Number(course.capacity) * 100, 100)}%` }} /></div><div className="row-actions"><button onClick={() => edit(course)}>Խմբագրել</button><button className="danger" onClick={() => remove(course.id)}>Ջնջել</button></div></div></article>; })}</div><Empty shown={shown.length} /> </div>;
 }
 
-function Students({ rows, search, setSearch }: { rows: typeof students; search: string; setSearch: (value: string) => void }) {
-  return <div className="page-body list-page"><div className="toolbar"><label className="search-box"><span>⌕</span><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Որոնել անունով, դասընթացով կամ հեռախոսով" /></label><button className="secondary-button">＋ Նոր ուսանող</button></div><div className="data-card"><div className="table-scroll"><table><thead><tr><th>Ուսանող</th><th>Դասընթաց</th><th>Հեռախոս</th><th>Հաճախելիություն</th><th>Վճարման կարգավիճակ</th><th>Գումար</th></tr></thead><tbody>{rows.map((student) => <tr key={student.name}><td><span className="student-cell"><span className="avatar">{student.initials}</span><b>{student.name}</b></span></td><td>{student.course}</td><td className="muted-cell">{student.phone}</td><td>{student.attendance}</td><td><span className={`payment-pill ${student.payment === "Ուշացած" ? "late" : student.payment === "Կանխավճար" ? "partial" : "paid"}`}>{student.payment}</span></td><td><b>{student.amount}</b></td></tr>)}</tbody></table>{rows.length === 0 && <div className="no-results">Արդյունք չի գտնվել</div>}</div></div></div>;
+function Students({ rows, courses, finance, filter, setFilter, profile, edit, remove, status }: { rows: Row[]; courses: Row[]; finance: Row[]; filter: string; setFilter: (v: string) => void; profile: (r: Row) => void; edit: (r: Row) => void; remove: (id: string) => void; status: (r: Row, v: string) => void }) {
+  const [search, setSearch] = useState("");
+  const shown = rows.filter((r) => (filter === "all" || r.status === filter) && `${r.name} ${r.email} ${r.phone}`.toLowerCase().includes(search.toLowerCase()));
+  return <div className="page-body"><div className="toolbar"><label className="search-box">⌕<input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Որոնել անունով, մեյլով կամ հեռախոսով" /></label><ToolbarFilter value={filter} setValue={setFilter} options={["all", "active", "enrolled", "inactive"]} /></div><div className="data-card"><div className="table-scroll"><table><thead><tr><th>Ուսանող</th><th>Դասընթաց</th><th>Կապ</th><th>Վճարումներ</th><th>Ստատուս</th><th /></tr></thead><tbody>{shown.map((student) => { const entries = finance.filter((f) => f.counterpartyId === student.id); return <tr key={student.id}><td><button className="student-cell profile-link" onClick={() => profile(student)}><span className="avatar">{initials(String(student.name))}</span><span><b>{student.name}</b><small>{student.instagram}</small></span></button></td><td>{courseName(courses, String(student.courseId))}</td><td><span className="contact-stack"><b>{student.phone}</b><small>{student.email}</small></span></td><td><b>{money(sum(entries.filter((f) => f.status === "paid")))}</b><small className="block-muted">{entries.length} գրառում</small></td><td><StatusSelect value={String(student.status)} options={["enrolled", "active", "completed", "inactive"]} onChange={(v) => status(student, v)} /></td><td><ActionMenu edit={() => edit(student)} remove={() => remove(student.id)} /></td></tr>; })}</tbody></table><Empty shown={shown.length} /></div></div></div>;
 }
 
-function Calendar() {
-  const days = [{ day: "Երկ", date: 17, events: [] }, { day: "Երք", date: 18, events: [{ time: "19:00", title: "Ֆոտոգրաֆիա", color: "green" }] }, { day: "Չրք", date: 19, events: [{ time: "11:00", title: "Թիմի պլանավորում", color: "blue" }] }, { day: "Հնգ", date: 20, events: [{ time: "19:00", title: "Ֆոտոգրաֆիա", color: "green" }] }, { day: "Ուրբ", date: 21, events: [] }, { day: "Շբթ", date: 22, events: [{ time: "12:00", title: "Օծանելիք", color: "purple" }] }, { day: "Կիր", date: 23, events: [{ time: "14:00", title: "Կավագործություն", color: "orange" }] }];
-  return <div className="page-body calendar-page"><div className="calendar-toolbar"><button>‹</button><h2>17 — 23 օգոստոս, 2026</h2><button>›</button><span /><button className="today-button">Այսօր</button></div><div className="week-grid">{days.map((day) => <div className={`week-day ${day.date === 17 ? "today" : ""}`} key={day.date}><div className="week-date"><small>{day.day}</small><b>{day.date}</b></div><div className="time-space">{day.events.map((event) => <button className={`calendar-event ${event.color}`} key={event.title}><small>{event.time}</small><b>{event.title}</b></button>)}</div></div>)}</div></div>;
+function Calendar({ rows, courses, edit, remove, status, connect }: { rows: Row[]; courses: Row[]; edit: (r: Row) => void; remove: (id: string) => void; status: (r: Row, v: string) => void; connect: () => void }) {
+  const dates = [17, 18, 19, 20, 21, 22, 23];
+  return <div className="page-body"><div className="sync-banner"><span className="google-mark">G</span><div><b>Google Calendar sync</b><p>Հետագայում personal email-ների օրացույցները կտեսնեն artmart-ի կարևոր դասերն ու ժամկետները։</p></div><button className="secondary-button" onClick={connect}>Միացնել հաջորդ փուլում</button></div><div className="calendar-toolbar"><button>‹</button><h2>17 — 23 օգոստոս, 2026</h2><button>›</button><span /><button className="today-button">Այսօր</button></div><div className="week-grid">{dates.map((date, index) => <div className={`week-day ${date === 17 ? "today" : ""}`} key={date}><div className="week-date"><small>{["Երկ", "Երք", "Չրք", "Հնգ", "Ուրբ", "Շբթ", "Կիր"][index]}</small><b>{date}</b></div><div className="time-space">{rows.filter((e) => Number(String(e.startAt).slice(8, 10)) === date).map((event) => <article className={`calendar-event ${event.status}`} key={event.id}><small>{String(event.startAt).slice(11, 16)} — {String(event.endAt).slice(11, 16)}</small><b>{event.title}</b><span>{event.location}</span><span>{courseName(courses, String(event.courseId))}</span><div className="event-actions"><StatusSelect value={String(event.status)} options={["scheduled", "completed", "cancelled"]} onChange={(v) => status(event, v)} /><button onClick={() => edit(event)}>✎</button><button onClick={() => remove(event.id)}>×</button></div></article>)}</div></div>)}</div></div>;
 }
 
-function Payments() {
-  return <div className="page-body list-page"><section className="payment-summary"><article><p>Օգոստոսի մուտքեր</p><b>1,840,000 ֏</b><small className="positive-note">↑ 12.4%</small></article><article><p>Սպասվող</p><b>560,000 ֏</b><small>մինչև օգոստոսի 31</small></article><article><p>Ուշացած</p><b>282,000 ֏</b><small className="late-text">4 ուսանող</small></article></section><div className="data-card"><div className="data-card-head"><div><h2>Վերջին վճարումներ</h2><p>Օգոստոս 2026</p></div><button className="secondary-button">Արտահանել CSV</button></div><div className="table-scroll"><table><thead><tr><th>Ուսանող</th><th>Դասընթաց</th><th>Ամսաթիվ</th><th>Եղանակ</th><th>Կարգավիճակ</th><th>Գումար</th></tr></thead><tbody>{payments.map((payment) => <tr key={payment.student}><td><b>{payment.student}</b></td><td>{payment.course}</td><td className="muted-cell">{payment.date}</td><td>{payment.method}</td><td><span className={`payment-pill ${payment.status === "Ուշացած" ? "late" : payment.status === "Կանխավճար" ? "partial" : "paid"}`}>{payment.status}</span></td><td><b>{payment.amount}</b></td></tr>)}</tbody></table></div></div></div>;
+function Finance({ rows, store, filter, setFilter, edit, remove, status }: { rows: Row[]; store: Store; filter: string; setFilter: (v: string) => void; edit: (r: Row) => void; remove: (id: string) => void; status: (r: Row, v: string) => void }) {
+  const shown = filter === "all" ? rows : ["income", "expense"].includes(filter) ? rows.filter((r) => r.kind === filter) : rows.filter((r) => r.status === filter);
+  const received = sum(rows.filter((r) => r.kind === "income" && r.status === "paid")); const spent = sum(rows.filter((r) => r.kind === "expense" && r.status === "paid")); const planned = sum(rows.filter((r) => r.status === "planned"));
+  function exportCsv() { const csv = ["type,category,amount,date,status,note", ...shown.map((r) => `${r.kind},${r.category},${r.amount},${r.date},${r.status},"${String(r.note).replaceAll('"', '""')}"`)].join("\n"); const link = document.createElement("a"); link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); link.download = "artmart-finance.csv"; link.click(); }
+  return <div className="page-body"><section className="payment-summary"><button onClick={() => setFilter("income")}><p>Փաստացի մուտքեր</p><b>{money(received)}</b><small>Վճարված</small></button><button onClick={() => setFilter("expense")}><p>Փաստացի ծախսեր</p><b>{money(spent)}</b><small>Վճարված</small></button><button onClick={() => setFilter("planned")}><p>Պլանավորված</p><b>{money(planned)}</b><small>Սպասվող շարժ</small></button><button onClick={() => setFilter("all")}><p>Մաքուր արդյունք</p><b>{money(received - spent)}</b><small className="positive-note">Մուտք − ծախս</small></button></section><div className="toolbar"><ToolbarFilter value={filter} setValue={setFilter} options={["all", "income", "expense", "paid", "partial", "overdue", "planned"]} /><button className="secondary-button" onClick={exportCsv}>↓ Արտահանել CSV</button></div><div className="data-card"><div className="table-scroll"><table><thead><tr><th>Տեսակ</th><th>Կատեգորիա / Նշում</th><th>Կապված է</th><th>Ամսաթիվ</th><th>Ստատուս</th><th>Գումար</th><th /></tr></thead><tbody>{shown.map((entry) => <tr key={entry.id}><td><span className={`kind-pill ${entry.kind}`}>{labels[String(entry.kind)]}</span></td><td><b>{labels[String(entry.category)]}</b><small className="block-muted">{entry.note}</small></td><td>{counterparty(store, entry)}</td><td>{entry.date}</td><td><StatusSelect value={String(entry.status)} options={["planned", "paid", "partial", "overdue", "cancelled"]} onChange={(v) => status(entry, v)} /></td><td><b>{entry.kind === "expense" ? "−" : "+"}{money(Number(entry.amount))}</b></td><td><ActionMenu edit={() => edit(entry)} remove={() => remove(entry.id)} /></td></tr>)}</tbody></table><Empty shown={shown.length} /></div></div></div>;
 }
 
-function Teachers() {
-  const teachers = [{ name: "Ռուբեն Պապ", initials: "ՌՊ", field: "Կավագործություն", classes: "Կիր · 14:00", students: 10, due: "180,000 ֏", tone: "orange" }, { name: "Սարգիս Մնացականյան", initials: "ՍՄ", field: "Օծանելիքի արվեստ", classes: "Շբթ · 12:00", students: 8, due: "240,000 ֏", tone: "purple" }, { name: "Սուրեն Մանվելյան", initials: "ՍՄ", field: "Ֆոտոգրաֆիա", classes: "Երք, Հնգ · 19:00", students: 7, due: "210,000 ֏", tone: "green" }, { name: "Գոռ Մալյան", initials: "ԳՄ", field: "Հայկական տառարվեստ", classes: "Շբթ · 15:00", students: 5, due: "150,000 ֏", tone: "gold" }];
-  return <div className="page-body list-page"><div className="toolbar"><div className="teacher-count"><b>4</b><span>ակտիվ դասավանդող</span></div><button className="secondary-button">＋ Նոր դասավանդող</button></div><div className="teacher-grid">{teachers.map((teacher) => <article className="teacher-card" key={teacher.name}><div className={`avatar teacher-avatar ${teacher.tone}`}>{teacher.initials}</div><h2>{teacher.name}</h2><p>{teacher.field}</p><div className="teacher-details"><span><small>ԳՐԱՖԻԿ</small><b>{teacher.classes}</b></span><span><small>ՈՒՍԱՆՈՂ</small><b>{teacher.students}</b></span><span><small>ՎՃԱՐԵԼԻՔ</small><b>{teacher.due}</b></span></div><button>Բացել պրոֆիլը →</button></article>)}</div></div>;
+function Teachers({ rows, courses, edit, remove, patch }: { rows: Row[]; courses: Row[]; edit: (r: Row) => void; remove: (id: string) => void; patch: (r: Row, data: Record<string, string | number>) => void }) {
+  return <div className="page-body"><div className="teacher-grid">{rows.map((teacher) => { const active = courses.filter((c) => c.teacherId === teacher.id && c.status === "active"); const due = Number(teacher.fee) - Number(teacher.paidAmount); return <article className="teacher-card" key={teacher.id}><div className="teacher-head"><div className="avatar teacher-avatar">{initials(String(teacher.name))}</div><div><h2>{teacher.name}</h2><p>{teacher.specialty}</p></div><StatusSelect value={String(teacher.status)} options={["active", "inactive"]} onChange={(v) => patch(teacher, { status: v })} /></div><div className="teacher-details"><span><small>ԱԿՏԻՎ ԴԱՍ</small><b>{active.length}</b></span><span><small>ՀՈՆՈՐԱՐ</small><b>{money(Number(teacher.fee))}</b></span><span><small>ՄՆԱՑՈՐԴ</small><b>{money(due)}</b></span></div><div className="legal-preview"><p>{teacher.legalName || "Իրավաբանական անուն չկա"}</p><span>ՀՎՀՀ՝ {teacher.taxId || "—"}</span><span>Հ/Հ՝ {teacher.bankAccount || "—"}</span></div><div className="teacher-payment"><StatusSelect value={String(teacher.paymentStatus)} options={["unpaid", "partial", "paid"]} onChange={(v) => patch(teacher, { paymentStatus: v })} /><b>{money(Number(teacher.paidAmount))} վճարված</b></div><div className="row-actions"><button onClick={() => edit(teacher)}>Բացել / խմբագրել</button><button className="danger" onClick={() => remove(teacher.id)}>Ջնջել</button></div></article>; })}</div></div>;
 }
 
-function CourseModal({ onClose, onSubmit }: { onClose: () => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void }) {
-  return <div className="modal-backdrop" role="presentation" onMouseDown={(e) => { if (e.currentTarget === e.target) onClose(); }}><div className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-head"><div><p>ՆՈՐ ԾՐԱԳԻՐ</p><h2 id="modal-title">Ստեղծել դասընթաց</h2></div><button onClick={onClose} aria-label="Փակել">×</button></div><form onSubmit={onSubmit}><label>Դասընթացի անուն<input name="name" required autoFocus placeholder="օր.՝ Անիմացիա սկսնակների համար" /></label><div className="form-grid"><label>Դասավանդող<select name="teacher" defaultValue=""><option value="" disabled>Ընտրել</option><option>Ռուբեն Պապ</option><option>Սարգիս Մնացականյան</option><option>Սուրեն Մանվելյան</option><option>Գոռ Մալյան</option></select></label><label>Առավելագույն տեղ<input name="capacity" type="number" min="1" defaultValue="10" /></label></div><label>Սկսելու ամսաթիվ<input name="start" type="date" required /></label><div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Չեղարկել</button><button className="primary-button" type="submit">Ստեղծել դասընթաց</button></div></form></div></div>;
+function Reminders({ rows, filter, setFilter, edit, remove, status }: { rows: Row[]; filter: string; setFilter: (v: string) => void; edit: (r: Row) => void; remove: (id: string) => void; status: (r: Row, v: string) => void }) {
+  const shown = filter === "all" ? rows : rows.filter((r) => r.status === filter || r.priority === filter || r.repeatRule === filter);
+  return <div className="page-body reminder-page"><div className="toolbar"><ToolbarFilter value={filter} setValue={setFilter} options={["all", "open", "done", "high", "weekly", "monthly"]} /><div className="rules-note"><span>⚡</span><b>Ակտիվ հիշեցումներ</b><small>Օրը սկսվում է «Այսօր և վաղը» ամփոփումով</small></div></div><div className="reminder-list">{shown.map((reminder) => <article className={`reminder-row ${reminder.status}`} key={reminder.id}><button className="reminder-check" onClick={() => status(reminder, reminder.status === "done" ? "open" : "done")}>{reminder.status === "done" ? "✓" : ""}</button><span className={`priority-mark ${reminder.priority}`} /><div><h3>{reminder.title}</h3><p>{dateTime(String(reminder.dueAt))} · {labels[String(reminder.repeatRule)]}</p></div><span className="link-pill">{reminder.linkedType || "Ընդհանուր"}</span><ActionMenu edit={() => edit(reminder)} remove={() => remove(reminder.id)} /></article>)}</div><div className="automation-card"><div><span>↻</span><h3>Օրինաչափությունների շարժիչ</h3><p>Հետագայում ավտոմատ կստեղծի հիշեցումներ՝ չվճարված գումարներից, նոր դասընթացի մեկնարկից, ցածր գրանցումներից և մարքեթինգային ժամկետներից։</p></div><ul><li>Վաղը վճարել դասավանդողին</li><li>Դասընթացից 7 օր առաջ միացնել գովազդը</li><li>3 օր ուշացած վճարման կրկնակի հիշեցում</li></ul></div></div>;
 }
+
+function StudentDrawer({ student, store, close, edit }: { student: Row; store: Store; close: () => void; edit: () => void }) {
+  const course = courseName(store.courses, String(student.courseId)); const entries = store.finance.filter((f) => f.counterpartyId === student.id); const whatsapp = String(student.phone).replace(/\D/g, "");
+  return <div className="drawer-backdrop" onMouseDown={(e) => { if (e.currentTarget === e.target) close(); }}><aside className="drawer"><div className="drawer-head"><div className="avatar teacher-avatar">{initials(String(student.name))}</div><div><h2>{student.name}</h2><p>{course}</p></div><button onClick={close}>×</button></div><div className="drawer-actions"><a href={`mailto:${student.email}`}>Email</a><a href={`https://wa.me/${whatsapp}`} target="_blank">WhatsApp</a><a href={`viber://chat?number=${whatsapp}`}>Viber</a><button onClick={edit}>Խմբագրել</button></div><section className="profile-section"><h3>Անձնական տվյալներ</h3><dl><div><dt>Հեռախոս</dt><dd>{student.phone}</dd></div><div><dt>Email</dt><dd>{student.email}</dd></div><div><dt>Instagram</dt><dd>{student.instagram || "—"}</dd></div><div><dt>Անձնագիր</dt><dd>{student.passport || "—"}</dd></div></dl></section><section className="profile-section"><h3>Պատմություն</h3><div className="timeline"><div><i /><b>Նշում</b><p>{student.historyNote || "Նշում չկա"}</p></div><div><i /><b>Գրանցում</b><p>{course} դասընթացին</p></div>{entries.map((entry) => <div key={entry.id}><i /><b>{labels[String(entry.status)]} · {money(Number(entry.amount))}</b><p>{entry.date} · {entry.note}</p></div>)}</div></section><section className="profile-section"><h3>Հաղորդակցություն և ֆայլեր</h3><div className="future-list"><span>Նամակներ և newsletter պատմություն <i>Հաջորդ փուլ</i></span><span>Չեկեր և կցված փաստաթղթեր <i>Հաջորդ փուլ</i></span><span>Poll-եր և հետադարձ կապ <i>Հաջորդ փուլ</i></span></div></section></aside></div>;
+}
+
+function RecordDialog({ entity, row, store, close, submit }: { entity: Entity; row?: Row; store: Store; close: () => void; submit: (data: Record<string, string | number>) => void }) {
+  function onSubmit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); const data = Object.fromEntries(new FormData(event.currentTarget).entries()) as Record<string, string>; const numeric = ["fee", "paidAmount", "durationWeeks", "capacity", "defaultClassMinutes", "amount"]; numeric.forEach((key) => { if (key in data) (data as Record<string, string | number>)[key] = Number(data[key]); }); submit(data); }
+  const title: Record<Entity, string> = { courses: "դասընթաց", students: "ուսանող", events: "օրացույցի գրառում", finance: "ֆինանսական գրառում", teachers: "դասավանդող", reminders: "հիշեցում" };
+  return <div className="modal-backdrop" onMouseDown={(e) => { if (e.currentTarget === e.target) close(); }}><div className="modal"><div className="modal-head"><div><p>{row ? "ԽՄԲԱԳՐՈՒՄ" : "ՆՈՐ ԳՐԱՌՈՒՄ"}</p><h2>{row ? "Խմբագրել" : "Ստեղծել"} {title[entity]}</h2></div><button onClick={close}>×</button></div><form onSubmit={onSubmit}><EntityFields entity={entity} row={row} store={store} /><div className="modal-actions"><button type="button" className="secondary-button" onClick={close}>Չեղարկել</button><button className="primary-button" type="submit">Պահպանել</button></div></form></div></div>;
+}
+
+function EntityFields({ entity, row = {}, store }: { entity: Entity; row?: Row; store: Store }) {
+  if (entity === "teachers") return <><Field name="name" label="Անուն, ազգանուն" value={row.name} required /><div className="form-grid"><Field name="specialty" label="Մասնագիտացում" value={row.specialty} /><Field name="phone" label="Հեռախոս" value={row.phone} /></div><Field name="email" label="Email" type="email" value={row.email} /><hr /><Field name="legalName" label="Ա/Ձ կամ իրավաբանական անուն" value={row.legalName} /><div className="form-grid"><Field name="taxId" label="ՀՎՀՀ" value={row.taxId} /><Field name="bankAccount" label="Հաշվեհամար" value={row.bankAccount} /></div><div className="form-grid"><Field name="fee" label="Հոնորար, ֏" type="number" value={row.fee ?? 0} /><Field name="paidAmount" label="Վճարված, ֏" type="number" value={row.paidAmount ?? 0} /></div><div className="form-grid"><SelectField name="paymentStatus" label="Վճարման ստատուս" value={row.paymentStatus ?? "unpaid"} options={["unpaid", "partial", "paid"]} /><SelectField name="status" label="Ստատուս" value={row.status ?? "active"} options={["active", "inactive"]} /></div></>;
+  if (entity === "courses") return <><Field name="name" label="Դասընթացի անուն" value={row.name} required /><SelectLink name="teacherId" label="Դասավանդող" value={row.teacherId} rows={store.teachers} /><div className="form-grid thirds"><Field name="durationWeeks" label="Տևողություն, շաբաթ" type="number" value={row.durationWeeks ?? 6} /><Field name="capacity" label="Խմբի մեծություն" type="number" value={row.capacity ?? 10} /><Field name="defaultClassMinutes" label="Դաս, րոպե" type="number" value={row.defaultClassMinutes ?? 120} /></div><div className="form-grid"><Field name="startDate" label="Սկիզբ" type="date" value={row.startDate} /><Field name="endDate" label="Ավարտ" type="date" value={row.endDate} /></div><Field name="location" label="Դիֆոլթ վայր" value={row.location ?? "artmart studio"} /><SelectField name="status" label="Ստատուս" value={row.status ?? "planning"} options={["planning", "enrollment", "active", "completed", "paused"]} /><TextField name="program" label="Ծրագիր՝ դասերով և թեմաներով" value={row.program} /><TextField name="assignments" label="Առաջադրանքներ" value={row.assignments} /></>;
+  if (entity === "students") return <><Field name="name" label="Անուն, ազգանուն" value={row.name} required /><div className="form-grid"><Field name="phone" label="Հեռախոս" value={row.phone} required /><Field name="email" label="Email" type="email" value={row.email} /></div><div className="form-grid"><Field name="passport" label="Անձնագիր" value={row.passport} /><Field name="instagram" label="Instagram" value={row.instagram} placeholder="@username" /></div><SelectLink name="courseId" label="Դասընթաց" value={row.courseId} rows={store.courses} /><SelectField name="status" label="Ստատուս" value={row.status ?? "enrolled"} options={["enrolled", "active", "completed", "inactive"]} /><TextField name="historyNote" label="Պատմություն / նշում" value={row.historyNote} /></>;
+  if (entity === "events") return <><Field name="title" label="Անվանում" value={row.title} required /><div className="form-grid"><Field name="startAt" label="Սկիզբ" type="datetime-local" value={row.startAt ?? "2026-08-18T12:00"} /><Field name="endAt" label="Ավարտ" type="datetime-local" value={row.endAt ?? "2026-08-18T14:00"} /></div><SelectLink name="courseId" label="Կապված դասընթաց" value={row.courseId} rows={store.courses} optional /><SelectLink name="teacherId" label="Դասավանդող" value={row.teacherId} rows={store.teachers} optional /><Field name="location" label="Անցկացման վայր" value={row.location ?? "artmart studio"} /><SelectField name="status" label="Ստատուս" value={row.status ?? "scheduled"} options={["scheduled", "completed", "cancelled"]} /><input type="hidden" name="syncStatus" value={row.syncStatus ?? "local"} /></>;
+  if (entity === "finance") return <><div className="form-grid"><SelectField name="kind" label="Տեսակ" value={row.kind ?? "income"} options={["income", "expense"]} /><Field name="amount" label="Գումար, ֏" type="number" value={row.amount ?? 0} required /></div><div className="form-grid"><SelectField name="category" label="Կատեգորիա" value={row.category ?? "student_payment"} options={["student_payment", "teacher_fee", "advertising", "rent", "materials", "other"]} /><Field name="date" label="Ամսաթիվ" type="date" value={row.date ?? "2026-08-17"} /></div><div className="form-grid"><SelectField name="counterpartyType" label="Կապվող օբյեկտ" value={row.counterpartyType ?? "student"} options={["student", "teacher", "course"]} /><Field name="counterpartyId" label="Օբյեկտի ID" value={row.counterpartyId} placeholder="օր.՝ s1" /></div><SelectField name="status" label="Ստատուս" value={row.status ?? "planned"} options={["planned", "paid", "partial", "overdue", "cancelled"]} /><TextField name="note" label="Նշում" value={row.note} /></>;
+  return <><Field name="title" label="Ինչ պետք է հիշեցնել" value={row.title} required /><Field name="dueAt" label="Երբ" type="datetime-local" value={row.dueAt ?? "2026-08-18T12:00"} /><div className="form-grid"><SelectField name="repeatRule" label="Կրկնություն" value={row.repeatRule ?? "once"} options={["once", "daily", "weekly", "monthly"]} /><SelectField name="priority" label="Առաջնահերթություն" value={row.priority ?? "normal"} options={["normal", "high"]} /></div><div className="form-grid"><SelectField name="linkedType" label="Կապվող տեսակ" value={row.linkedType ?? "course"} options={["course", "teacher", "student", "finance", "marketing"]} /><Field name="linkedId" label="Օբյեկտի ID" value={row.linkedId} /></div><SelectField name="status" label="Ստատուս" value={row.status ?? "open"} options={["open", "done"]} /></>;
+}
+
+function Field({ name, label, value = "", type = "text", required, placeholder }: { name: string; label: string; value?: string | number; type?: string; required?: boolean; placeholder?: string }) { return <label>{label}<input name={name} type={type} defaultValue={value} required={required} placeholder={placeholder} /></label>; }
+function TextField({ name, label, value = "" }: { name: string; label: string; value?: string | number }) { return <label>{label}<textarea name={name} defaultValue={value} rows={3} /></label>; }
+function SelectField({ name, label, value, options }: { name: string; label: string; value: string | number; options: string[] }) { return <label>{label}<select name={name} defaultValue={String(value)}>{options.map((option) => <option key={option} value={option}>{labels[option] ?? option}</option>)}</select></label>; }
+function SelectLink({ name, label, value, rows, optional }: { name: string; label: string; value?: string | number; rows: Row[]; optional?: boolean }) { return <label>{label}<select name={name} defaultValue={String(value ?? "")}>{optional && <option value="">Չկապել</option>}{rows.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>; }
+function StatusSelect({ value, options, onChange }: { value: string; options: string[]; onChange: (v: string) => void }) { return <select className={`status-select ${value}`} value={value} onChange={(e) => onChange(e.target.value)}>{options.map((option) => <option key={option} value={option}>{labels[option] ?? option}</option>)}</select>; }
+function ToolbarFilter({ value, setValue, options }: { value: string; setValue: (v: string) => void; options: string[] }) { return <div className="segmented">{options.map((option) => <button key={option} className={value === option ? "selected" : ""} onClick={() => setValue(option)}>{option === "all" ? "Բոլորը" : labels[option] ?? option}</button>)}</div>; }
+function ActionMenu({ edit, remove }: { edit: () => void; remove: () => void }) { return <div className="tiny-actions"><button onClick={edit}>✎</button><button onClick={remove}>×</button></div>; }
+function Empty({ shown }: { shown: number }) { return shown ? null : <div className="no-results">Այս ֆիլտրով տվյալ չկա</div>; }
+function sum(rows: Row[]) { return rows.reduce((total, row) => total + Number(row.amount ?? 0), 0); }
+function money(value: number) { return `${Math.round(value).toLocaleString("en-US")} ֏`; }
+function initials(name: string) { return name.split(" ").slice(0, 2).map((part) => part[0]).join(""); }
+function teacherName(rows: Row[], id: string) { return String(rows.find((row) => row.id === id)?.name ?? "Դասավանդող չի կցվել"); }
+function courseName(rows: Row[], id: string) { return String(rows.find((row) => row.id === id)?.name ?? "Չի կցվել"); }
+function counterparty(store: Store, row: Row) { const type = String(row.counterpartyType); const rows = type === "student" ? store.students : type === "teacher" ? store.teachers : store.courses; return String(rows.find((item) => item.id === row.counterpartyId)?.name ?? row.counterpartyId ?? "—"); }
+function dateTime(value: string) { return value.replace("T", " · "); }
