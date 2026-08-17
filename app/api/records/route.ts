@@ -29,7 +29,8 @@ export async function GET(request: Request) {
   try {
     const entity = entityFrom(request);
     if (!entity) return Response.json({ error: "Invalid entity" }, { status: 400 });
-    const result = await getD1().prepare(`SELECT * FROM ${configs[entity].table} ORDER BY created_at DESC`).all<Record<string, unknown>>();
+    const db = await getD1();
+    const result = await db.prepare(`SELECT * FROM ${configs[entity].table} ORDER BY created_at DESC`).all<Record<string, unknown>>();
     return Response.json({ rows: (result.results ?? []).map(normalize) });
   } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "Unexpected error" }, { status: 500 }); }
 }
@@ -42,8 +43,9 @@ export async function POST(request: Request) {
     const id = crypto.randomUUID();
     const columns = ["id", ...Object.keys(data)];
     const values = [id, ...Object.values(data)];
-    await getD1().prepare(`INSERT INTO ${configs[entity].table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`).bind(...values).run();
-    const row = await getD1().prepare(`SELECT * FROM ${configs[entity].table} WHERE id = ?`).bind(id).first<Record<string, unknown>>();
+    const db = await getD1();
+    await db.prepare(`INSERT INTO ${configs[entity].table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`).bind(...values).run();
+    const row = await db.prepare(`SELECT * FROM ${configs[entity].table} WHERE id = ?`).bind(id).first<Record<string, unknown>>();
     return Response.json({ row: row ? normalize(row) : null }, { status: 201 });
   } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "Unexpected error" }, { status: 500 }); }
 }
@@ -57,8 +59,9 @@ export async function PATCH(request: Request) {
     const entries = Object.entries(clean(entity, body.data));
     if (!entries.length) return Response.json({ error: "No fields to update" }, { status: 400 });
     const set = entries.map(([key]) => `${key} = ?`).join(", ");
-    await getD1().prepare(`UPDATE ${configs[entity].table} SET ${set}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(...entries.map(([, value]) => value), body.id).run();
-    const row = await getD1().prepare(`SELECT * FROM ${configs[entity].table} WHERE id = ?`).bind(body.id).first<Record<string, unknown>>();
+    const db = await getD1();
+    await db.prepare(`UPDATE ${configs[entity].table} SET ${set}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(...entries.map(([, value]) => value), body.id).run();
+    const row = await db.prepare(`SELECT * FROM ${configs[entity].table} WHERE id = ?`).bind(body.id).first<Record<string, unknown>>();
     return Response.json({ row: row ? normalize(row) : null });
   } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "Unexpected error" }, { status: 500 }); }
 }
@@ -68,7 +71,8 @@ export async function DELETE(request: Request) {
     const entity = entityFrom(request);
     const id = new URL(request.url).searchParams.get("id");
     if (!entity || !id) return Response.json({ error: "entity and id are required" }, { status: 400 });
-    await getD1().prepare(`DELETE FROM ${configs[entity].table} WHERE id = ?`).bind(id).run();
+    const db = await getD1();
+    await db.prepare(`DELETE FROM ${configs[entity].table} WHERE id = ?`).bind(id).run();
     return Response.json({ ok: true });
   } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "Unexpected error" }, { status: 500 }); }
 }
