@@ -88,3 +88,19 @@ export const reminders = sqliteTable("reminders", {
   priority: text("priority").notNull().default("normal"),
   ...timestamps,
 });
+
+export const checklistItems = sqliteTable("checklist_items", {
+  id: text("id").primaryKey(),
+  courseId: text("course_id").notNull(),
+  phase: text("phase").notNull().default("setup"),
+  phaseOrder: integer("phase_order").notNull().default(1),
+  position: integer("position").notNull().default(1),
+  title: text("title").notNull(),
+  description: text("description").notNull().default(""),
+  owner: text("owner").notNull().default(""),
+  dueDate: text("due_date").notNull().default(""),
+  status: text("status").notNull().default("open"),
+  required: integer("required").notNull().default(1),
+  automation: text("automation").notNull().default(""),
+  ...timestamps,
+});

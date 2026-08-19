@@ -3,9 +3,30 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 
 type View = "dashboard" | "courses" | "courseDetail" | "students" | "calendar" | "finance" | "teachers" | "reminders";
-type Entity = "courses" | "students" | "events" | "finance" | "teachers" | "reminders";
+type Entity = "courses" | "students" | "events" | "finance" | "teachers" | "reminders" | "checklistItems";
 type Row = { id: string; [key: string]: string | number | undefined };
 type Store = Record<Entity, Row[]>;
+
+function workflowSeed(courseId: string, durationWeeks: number): Row[] {
+  const base = [
+    ["setup", 1, "Վարպետը հաստատված է", "Անձնական, իրավաբանական և վճարման տվյալները լրացված են", "Դավիթ"],
+    ["setup", 1, "Ծրագիրը վերջնական է", "Թեմաները, դասերի քանակը և արդյունքը համաձայնեցված են", "Դավիթ + վարպետ"],
+    ["setup", 1, "Օրերը, ժամերը և վայրը հաստատված են", "Դասացուցակը պատրաստ է Calendar տեղափոխելու համար", "Դավիթ"],
+    ["setup", 1, "Գինը, տեղերը և հոնորարը հաստատված են", "Ուսման գինը, խմբի սահմանը և վճարման փուլերը ֆիքսված են", "Դավիթ"],
+    ["launch", 2, "Գրանցման էջը պատրաստ է", "Նկարագրությունը, ծրագիրը, գինը և գրանցման ձևը հրապարակված են", "Թիմ"],
+    ["launch", 2, "Գովազդը և հաղորդակցությունը մեկնարկել են", "Վիզուալները, տեքստերը և արշավի ժամկետները հաստատված են", "Մարքեթինգ"],
+    ["launch", 2, "Խումբը և վճարումները ստուգված են", "Գրանցվածների տվյալները և վճարման վիճակը ճշտված են", "Ադմին"],
+    ["delivery", 3, "Բոլոր դասերը Calendar-ում են", "Յուրաքանչյուր դաս ունի թեմա, ժամ, վայր և տևողություն", "Ադմին"],
+    ["delivery", 3, "Նյութերն ու առաջադրանքները պատրաստ են", "Դասերի նյութերը և առաջադրանքները կցված են", "Վարպետ"],
+    ["delivery", 3, "Մասնակցությունը գրանցվում է", "Յուրաքանչյուր դասից հետո նշվում են ներկաները և փոփոխությունները", "Ադմին"],
+    ["closure", 5, "Վարպետի վերջնական վճարումը կատարված է", "Հոնորարի մնացորդը փակված է Finance-ում", "Դավիթ"],
+    ["closure", 5, "Ուսանողների վճարումները փակված են", "Պարտքերը և չեկերը ստուգված են", "Ադմին"],
+    ["closure", 5, "Արդյունքները հավաքված և դասընթացը փակված է", "Աշխատանքները, վկայականները և ամփոփումը պատրաստ են", "Թիմ"],
+  ] as const;
+  const count = durationWeeks <= 6 ? 1 : durationWeeks <= 12 ? 2 : 3;
+  const feedback = Array.from({ length: count }, (_, index) => ["feedback", 4, count === 1 || index === count - 1 ? "Վերջնական feedback-ը հավաքված է" : `Միջանկյալ feedback ${index + 1}-ը հավաքված է`, "Հարցաթերթը ուղարկված է, արդյունքները դիտարկված են", "Ադմին"] as const);
+  return [...base, ...feedback].map((item, index) => ({ id: `${courseId}-workflow-${index + 1}`, courseId, phase: item[0], phaseOrder: item[1], position: index + 1, title: item[2], description: item[3], owner: item[4], dueDate: "", status: "open", required: 1, automation: "Ստեղծվել է դասընթացի workflow-ից" }));
+}
 
 const fallback: Store = {
   teachers: [
@@ -49,6 +70,7 @@ const fallback: Store = {
     { id: "r3", title: "Ուղարկել վճարման հիշեցումները", dueAt: "2026-08-17T15:00", repeatRule: "weekly", linkedType: "finance", linkedId: "", status: "open", priority: "normal" },
     { id: "r4", title: "Ստուգել նոր կուրսի գրանցումները", dueAt: "2026-08-24T11:00", repeatRule: "weekly", linkedType: "course", linkedId: "c4", status: "open", priority: "normal" },
   ],
+  checklistItems: [...workflowSeed("c1", 8), ...workflowSeed("c2", 6), ...workflowSeed("c3", 6), ...workflowSeed("c4", 6)],
 };
 
 const labels: Record<string, string> = {
@@ -56,6 +78,7 @@ const labels: Record<string, string> = {
   paid: "Վճարված", partial: "Մասնակի", unpaid: "Չվճարված", overdue: "Ուշացած", planned: "Պլանավորված", cancelled: "Չեղարկված", scheduled: "Պլանավորված",
   income: "Մուտք", expense: "Ծախս", open: "Բաց", done: "Կատարված", once: "Մեկ անգամ", daily: "Ամեն օր", weekly: "Ամեն շաբաթ", monthly: "Ամեն ամիս", high: "Բարձր", normal: "Սովորական",
   student_payment: "Ուսանողի վճարում", teacher_fee: "Դասավանդողի հոնորար", advertising: "Գովազդ", rent: "Տարածքի վարձ", materials: "Նյութեր", other: "Այլ",
+  setup: "Պլանավորում", launch: "Մեկնարկ", delivery: "Դասընթաց", feedback: "Feedback", closure: "Ավարտ", required: "Պարտադիր", optional: "Ոչ պարտադիր",
 };
 
 const nav: { id: View; label: string; mark: string }[] = [
@@ -78,6 +101,7 @@ export default function Home() {
   const [dialog, setDialog] = useState<{ entity: Entity; row?: Row; defaults?: Row } | null>(null);
   const [selectedCourseId, setSelectedCourseId] = useState("");
   const [studentProfile, setStudentProfile] = useState<Row | null>(null);
+  const [checklistItem, setChecklistItem] = useState<Row | null>(null);
   const [mobileNav, setMobileNav] = useState(false);
   const [toast, setToast] = useState("");
 
@@ -95,16 +119,27 @@ export default function Home() {
   function openCourse(id: string) { setSelectedCourseId(id); go("courseDetail"); }
   function flash(message: string) { setToast(message); window.setTimeout(() => setToast(""), 2800); }
 
+  async function refresh(entity: Entity) {
+    const response = await fetch(`/api/records?entity=${entity}`);
+    if (!response.ok) throw new Error("refresh");
+    const rows = (await response.json()).rows as Row[];
+    setStore((current) => ({ ...current, [entity]: rows }));
+  }
+
   async function save(entity: Entity, data: Record<string, string | number>, id?: string) {
     const localId = id ?? `local-${Date.now()}`;
     const localRow = { ...(id ? store[entity].find((row) => row.id === id) : {}), ...data, id: localId } as Row;
     setStore((current) => ({ ...current, [entity]: id ? current[entity].map((row) => row.id === id ? localRow : row) : [localRow, ...current[entity]] }));
+    if (entity === "checklistItems" && id) setChecklistItem((current) => current?.id === id ? localRow : current);
     setDialog(null);
     try {
       const response = await fetch(`/api/records?entity=${entity}`, { method: id ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(id ? { id, data } : data) });
       if (!response.ok) throw new Error("save");
-      const saved = (await response.json()).row as Row;
+      const saved = (await response.json()).row as Row | null;
+      if (!saved) throw new Error("missing saved row");
       setStore((current) => ({ ...current, [entity]: current[entity].map((row) => row.id === localId ? saved : row) }));
+      if (entity === "checklistItems" && id) setChecklistItem((current) => current?.id === id ? saved : current);
+      if (entity === "courses" && !id) await refresh("checklistItems");
       flash(id ? "Փոփոխությունները պահպանված են" : "Նոր գրառումը ստեղծված է");
     } catch { flash("Պահպանվեց այս դիտման մեջ․ բազայի կապը ստուգվում է"); }
   }
@@ -132,7 +167,7 @@ export default function Home() {
       <header className="topbar"><button className="menu-button" onClick={() => setMobileNav(!mobileNav)}>☰</button><div className="page-heading"><h1>{heading[0]}</h1><p>{heading[1]}</p></div><div className="top-actions"><button className="icon-button" onClick={() => go("reminders")}>◌<span className="notif-dot" /></button>{view !== "courseDetail" && <button className="primary-button" onClick={() => setDialog({ entity: quickEntity })}><span>＋</span> Ավելացնել</button>}</div></header>
       {view === "dashboard" && <Dashboard store={store} go={go} openCourse={openCourse} />}
       {view === "courses" && <Courses rows={store.courses} students={store.students} teachers={store.teachers} filter={filter} setFilter={setFilter} openCourse={openCourse} />}
-      {view === "courseDetail" && selectedCourse && <CourseDetail course={selectedCourse} store={store} back={() => go("courses")} editCourse={() => setDialog({ entity: "courses", row: selectedCourse })} deleteCourse={async () => { if (await remove("courses", selectedCourse.id)) go("courses"); }} patchCourse={(data) => save("courses", data, selectedCourse.id)} addRelated={(entity, defaults) => setDialog({ entity, defaults })} openStudent={setStudentProfile} />}
+      {view === "courseDetail" && selectedCourse && <CourseDetail course={selectedCourse} store={store} back={() => go("courses")} editCourse={() => setDialog({ entity: "courses", row: selectedCourse })} deleteCourse={async () => { if (await remove("courses", selectedCourse.id)) go("courses"); }} patchCourse={(data) => save("courses", data, selectedCourse.id)} addRelated={(entity, defaults) => setDialog({ entity, defaults })} openStudent={setStudentProfile} openChecklist={setChecklistItem} patchChecklist={(row, data) => save("checklistItems", data, row.id)} />}
       {view === "students" && <Students rows={store.students} courses={store.courses} finance={store.finance} filter={filter} setFilter={setFilter} profile={setStudentProfile} edit={(row) => setDialog({ entity: "students", row })} remove={(id) => remove("students", id)} status={(row, value) => save("students", { status: value }, row.id)} />}
       {view === "calendar" && <Calendar rows={store.events} courses={store.courses} edit={(row) => setDialog({ entity: "events", row })} remove={(id) => remove("events", id)} status={(row, value) => save("events", { status: value }, row.id)} connect={() => flash("Google Calendar-ի իրական sync-ը հաջորդ integration փուլում է")} />}
       {view === "finance" && <Finance rows={store.finance} store={store} filter={filter} setFilter={setFilter} edit={(row) => setDialog({ entity: "finance", row })} remove={(id) => remove("finance", id)} status={(row, value) => save("finance", { status: value }, row.id)} />}
@@ -142,6 +177,7 @@ export default function Home() {
     {mobileNav && <button className="nav-backdrop" onClick={() => setMobileNav(false)} />}
     {dialog && <RecordDialog entity={dialog.entity} row={dialog.row} defaults={dialog.defaults} store={store} close={() => setDialog(null)} submit={(data) => save(dialog.entity, data, dialog.row?.id)} />}
     {studentProfile && <StudentDrawer student={studentProfile} store={store} close={() => setStudentProfile(null)} edit={() => { setDialog({ entity: "students", row: studentProfile }); setStudentProfile(null); }} />}
+    {checklistItem && <ChecklistDrawer item={checklistItem} course={store.courses.find((course) => course.id === checklistItem.courseId)} close={() => setChecklistItem(null)} toggle={() => save("checklistItems", { status: checklistItem.status === "done" ? "open" : "done" }, checklistItem.id)} edit={() => { setDialog({ entity: "checklistItems", row: checklistItem }); setChecklistItem(null); }} remove={async () => { if (await remove("checklistItems", checklistItem.id)) setChecklistItem(null); }} />}
     {toast && <div className="toast">✓ {toast}</div>}
   </div>;
 }
@@ -175,13 +211,14 @@ function Courses({ rows, students, teachers, filter, setFilter, openCourse }: { 
   return <div className="page-body"><div className="toolbar"><ToolbarFilter value={filter} setValue={setFilter} options={["all", "active", "enrollment", "planning", "completed"]} /><span className="result-count">{shown.length} դասընթաց</span></div><div className="course-card-grid compact">{shown.map((course) => { const count = students.filter((s) => s.courseId === course.id).length; return <button className="compact-course-card" key={course.id} onClick={() => openCourse(course.id)}><div className="compact-course-main"><span className="course-monogram">{String(course.name).slice(0, 1)}</span><div><h2>{course.name}</h2><p>{teacherName(teachers, String(course.teacherId))}</p></div><span className={`status-badge ${course.status}`}>{labels[String(course.status)]}</span></div><div className="compact-course-meta"><span>□ {course.startDate} — {course.endDate}</span><span>⌖ {course.location}</span></div><div className="compact-course-foot"><span><b>{count}</b> / {course.capacity} ուսանող</span><span className="progress-track"><span style={{ width: `${Math.min(count / Number(course.capacity) * 100, 100)}%` }} /></span><b>→</b></div></button>; })}</div><Empty shown={shown.length} /></div>;
 }
 
-function CourseDetail({ course, store, back, editCourse, deleteCourse, patchCourse, addRelated, openStudent }: { course: Row; store: Store; back: () => void; editCourse: () => void; deleteCourse: () => void; patchCourse: (data: Record<string, string | number>) => void; addRelated: (entity: Entity, defaults: Row) => void; openStudent: (row: Row) => void }) {
+function CourseDetail({ course, store, back, editCourse, deleteCourse, patchCourse, addRelated, openStudent, openChecklist, patchChecklist }: { course: Row; store: Store; back: () => void; editCourse: () => void; deleteCourse: () => void; patchCourse: (data: Record<string, string | number>) => void; addRelated: (entity: Entity, defaults: Row) => void; openStudent: (row: Row) => void; openChecklist: (row: Row) => void; patchChecklist: (row: Row, data: Record<string, string | number>) => void }) {
   const teacher = store.teachers.find((row) => row.id === course.teacherId);
   const students = store.students.filter((row) => row.courseId === course.id);
   const studentIds = new Set(students.map((row) => row.id));
   const events = store.events.filter((row) => row.courseId === course.id);
   const finance = store.finance.filter((row) => row.counterpartyId === course.id || (row.counterpartyType === "student" && studentIds.has(String(row.counterpartyId))));
   const reminders = store.reminders.filter((row) => row.linkedType === "course" && row.linkedId === course.id);
+  const checklist = store.checklistItems.filter((row) => row.courseId === course.id).sort((a, b) => Number(a.phaseOrder) - Number(b.phaseOrder) || Number(a.position) - Number(b.position));
   const received = sum(finance.filter((row) => row.kind === "income" && row.status === "paid"));
   const pending = sum(finance.filter((row) => row.kind === "income" && row.status !== "paid"));
   const nextEvent = events.filter((row) => row.status === "scheduled").sort((a, b) => String(a.startAt).localeCompare(String(b.startAt)))[0];
@@ -189,7 +226,8 @@ function CourseDetail({ course, store, back, editCourse, deleteCourse, patchCour
     <button className="back-link" onClick={back}>← Բոլոր դասընթացները</button>
     <section className="course-detail-hero"><div className="course-detail-title"><span className="course-monogram large">{String(course.name).slice(0, 1)}</span><div><span className="eyebrow">ԴԱՍԸՆԹԱՑ</span><h1>{course.name}</h1><p>{teacher?.name ?? "Դասավանդող չի կցվել"} · {course.durationWeeks} շաբաթ</p></div></div><div className="course-detail-actions"><StatusSelect value={String(course.status)} options={["planning", "enrollment", "active", "completed", "paused"]} onChange={(value) => patchCourse({ status: value })} /><button className="secondary-button" onClick={editCourse}>✎ Խմբագրել</button><button className="danger-button" onClick={deleteCourse}>Ջնջել</button></div></section>
     <section className="course-detail-metrics"><article><p>Ուսանողներ</p><b>{students.length} / {course.capacity}</b><small>{Math.round(students.length / Number(course.capacity) * 100)}% զբաղված</small></article><article><p>Ստացված մուտքեր</p><b>{money(received)}</b><small>{pending ? `${money(pending)} սպասվող` : "Չկա սպասվող գումար"}</small></article><article><p>Հաջորդ դաս</p><b>{nextEvent ? String(nextEvent.startAt).slice(5, 10) : "—"}</b><small>{nextEvent ? `${String(nextEvent.startAt).slice(11, 16)} · ${nextEvent.location}` : "Դաս չկա պլանավորված"}</small></article><article><p>Հիշեցումներ</p><b>{reminders.filter((r) => r.status === "open").length}</b><small>ակտիվ գործողություն</small></article></section>
-    <section className="detail-layout">
+    <section className="course-workspace">
+    <div className="detail-layout">
       <div className="detail-main-column">
         <div className="detail-card"><DetailHead title="Ծրագիր և առաջադրանքներ" action="Խմբագրել" onAction={editCourse} /><div className="program-grid"><div><h3>Ծրագիր</h3>{String(course.program || "Ծրագիր դեռ լրացված չէ").split(";").map((item, index) => <p key={index}><span>{index + 1}</span>{item.trim()}</p>)}</div><div><h3>Առաջադրանքներ</h3><p className="assignment-copy">{course.assignments || "Առաջադրանք դեռ չկա"}</p></div></div></div>
         <div className="detail-card"><DetailHead title="Ուսանողներ" meta={`${students.length} / ${course.capacity}`} action="＋ Ավելացնել" onAction={() => addRelated("students", { id: "", courseId: course.id, status: "enrolled" })} /><div className="course-student-list">{students.map((student) => { const paid = sum(finance.filter((f) => f.counterpartyId === student.id && f.status === "paid")); return <button key={student.id} onClick={() => openStudent(student)}><span className="avatar">{initials(String(student.name))}</span><span><b>{student.name}</b><small>{student.email}</small></span><span><b>{money(paid)}</b><small>{labels[String(student.status)]}</small></span><i>→</i></button>; })}<Empty shown={students.length} /></div></div>
@@ -201,8 +239,23 @@ function CourseDetail({ course, store, back, editCourse, deleteCourse, patchCour
         <div className="detail-card"><DetailHead title="Ֆինանսներ" action="＋ Գրառում" onAction={() => addRelated("finance", { id: "", kind: "income", category: "student_payment", counterpartyType: "course", counterpartyId: course.id, status: "planned" })} /><div className="linked-finance"><div><span>Մուտքեր</span><b>{money(sum(finance.filter((r) => r.kind === "income" && r.status === "paid")))}</b></div><div><span>Ծախսեր</span><b>{money(sum(finance.filter((r) => r.kind === "expense" && r.status === "paid")))}</b></div>{finance.slice(0, 4).map((entry) => <p key={entry.id}><span>{entry.date} · {labels[String(entry.category)]}</span><b>{entry.kind === "expense" ? "−" : "+"}{money(Number(entry.amount))}</b></p>)}</div></div>
         <div className="detail-card"><DetailHead title="Հիշեցումներ" action="＋ Ավելացնել" onAction={() => addRelated("reminders", { id: "", linkedType: "course", linkedId: course.id, status: "open", priority: "normal", repeatRule: "once" })} /><div className="linked-reminders">{reminders.map((reminder) => <p key={reminder.id}><i className={String(reminder.priority)} /><span><b>{reminder.title}</b><small>{dateTime(String(reminder.dueAt))}</small></span></p>)}<Empty shown={reminders.length} /></div></div>
       </aside>
+    </div>
+      <CourseChecklist items={checklist} add={() => addRelated("checklistItems", { id: "", courseId: course.id, phase: "setup", phaseOrder: 1, position: checklist.length + 1, status: "open", required: 1, owner: "Դավիթ" })} open={openChecklist} toggle={(row) => patchChecklist(row, { status: row.status === "done" ? "open" : "done" })} />
     </section>
   </div>;
+}
+
+const checklistPhases = ["setup", "launch", "delivery", "feedback", "closure"];
+
+function CourseChecklist({ items, add, open, toggle }: { items: Row[]; add: () => void; open: (row: Row) => void; toggle: (row: Row) => void }) {
+  const done = items.filter((item) => item.status === "done").length;
+  const progress = items.length ? Math.round(done / items.length * 100) : 0;
+  return <aside className="workflow-column">
+    <div className="workflow-head"><div><span className="eyebrow">ԳՈՐԾԸՆԹԱՑ</span><h2>Դասընթացի checklist</h2></div><button onClick={add} aria-label="Ավելացնել checklist կետ">＋</button></div>
+    <div className="workflow-progress"><div><b>{done}/{items.length}</b><span>{progress}%</span></div><span className="progress-track"><span style={{ width: `${progress}%` }} /></span><p>{progress === 100 ? "Բոլոր պարտադիր քայլերը կատարված են" : "Հաջորդ քայլերը միշտ տեսանելի են այստեղ"}</p></div>
+    <div className="workflow-phases">{checklistPhases.map((phase) => { const phaseItems = items.filter((item) => item.phase === phase); if (!phaseItems.length) return null; const phaseDone = phaseItems.filter((item) => item.status === "done").length; return <section key={phase} className="workflow-phase"><header><span>{Number(phaseItems[0].phaseOrder).toString().padStart(2, "0")}</span><h3>{labels[phase]}</h3><small>{phaseDone}/{phaseItems.length}</small></header><div>{phaseItems.map((item) => <article className={item.status === "done" ? "done" : ""} key={item.id}><button className="workflow-check" onClick={() => toggle(item)} aria-label={item.status === "done" ? "Վերաբացել" : "Նշել կատարված"}>{item.status === "done" ? "✓" : ""}</button><button className="workflow-item-copy" onClick={() => open(item)}><b>{item.title}</b><span>{item.owner || "Պատասխանատու չկա"}{item.dueDate ? ` · ${item.dueDate}` : ""}</span></button>{Number(item.required) === 1 && <i title="Պարտադիր">●</i>}</article>)}</div></section>; })}<Empty shown={items.length} /></div>
+    <button className="workflow-add" onClick={add}>＋ Նոր կետ</button>
+  </aside>;
 }
 
 function DetailHead({ title, meta, action, onAction }: { title: string; meta?: string; action?: string; onAction?: () => void }) { return <div className="detail-card-head"><div><h2>{title}</h2>{meta && <span>{meta}</span>}</div>{action && <button onClick={onAction}>{action}</button>}</div>; }
@@ -239,13 +292,18 @@ function StudentDrawer({ student, store, close, edit }: { student: Row; store: S
   return <div className="drawer-backdrop" onMouseDown={(e) => { if (e.currentTarget === e.target) close(); }}><aside className="drawer"><div className="drawer-head"><div className="avatar teacher-avatar">{initials(String(student.name))}</div><div><h2>{student.name}</h2><p>{course}</p></div><button onClick={close}>×</button></div><div className="drawer-actions"><a href={`mailto:${student.email}`}>Email</a><a href={`https://wa.me/${whatsapp}`} target="_blank">WhatsApp</a><a href={`viber://chat?number=${whatsapp}`}>Viber</a><button onClick={edit}>Խմբագրել</button></div><section className="profile-section"><h3>Անձնական տվյալներ</h3><dl><div><dt>Հեռախոս</dt><dd>{student.phone}</dd></div><div><dt>Email</dt><dd>{student.email}</dd></div><div><dt>Instagram</dt><dd>{student.instagram || "—"}</dd></div><div><dt>Անձնագիր</dt><dd>{student.passport || "—"}</dd></div></dl></section><section className="profile-section"><h3>Պատմություն</h3><div className="timeline"><div><i /><b>Նշում</b><p>{student.historyNote || "Նշում չկա"}</p></div><div><i /><b>Գրանցում</b><p>{course} դասընթացին</p></div>{entries.map((entry) => <div key={entry.id}><i /><b>{labels[String(entry.status)]} · {money(Number(entry.amount))}</b><p>{entry.date} · {entry.note}</p></div>)}</div></section><section className="profile-section"><h3>Հաղորդակցություն և ֆայլեր</h3><div className="future-list"><span>Նամակներ և newsletter պատմություն <i>Հաջորդ փուլ</i></span><span>Չեկեր և կցված փաստաթղթեր <i>Հաջորդ փուլ</i></span><span>Poll-եր և հետադարձ կապ <i>Հաջորդ փուլ</i></span></div></section></aside></div>;
 }
 
+function ChecklistDrawer({ item, course, close, toggle, edit, remove }: { item: Row; course?: Row; close: () => void; toggle: () => void; edit: () => void; remove: () => void }) {
+  return <div className="drawer-backdrop" onMouseDown={(event) => { if (event.currentTarget === event.target) close(); }}><aside className="drawer checklist-drawer"><div className="drawer-head"><div className={`task-state ${item.status}`}>{item.status === "done" ? "✓" : "○"}</div><div><p>{course?.name ?? "Դասընթաց"}</p><h2>{item.title}</h2></div><button onClick={close}>×</button></div><div className="drawer-actions"><button className="task-primary" onClick={toggle}>{item.status === "done" ? "Վերաբացել" : "Նշել կատարված"}</button><button onClick={edit}>Խմբագրել</button><button className="danger-text" onClick={remove}>Ջնջել</button></div><section className="profile-section"><h3>Կետի տվյալներ</h3><dl><div><dt>Փուլ</dt><dd>{labels[String(item.phase)]}</dd></div><div><dt>Տեսակ</dt><dd>{Number(item.required) === 1 ? "Պարտադիր" : "Ոչ պարտադիր"}</dd></div><div><dt>Պատասխանատու</dt><dd>{item.owner || "—"}</dd></div><div><dt>Վերջնաժամկետ</dt><dd>{item.dueDate || "Սահմանված չէ"}</dd></div></dl></section><section className="profile-section"><h3>Ինչ պետք է արվի</h3><p className="task-description">{item.description || "Նկարագրություն չկա"}</p></section><section className="profile-section"><h3>Ավտոմատացում</h3><p className="task-description">{item.automation || "Այս կետի համար ավտոմատացում սահմանված չէ"}</p></section></aside></div>;
+}
+
 function RecordDialog({ entity, row, defaults, store, close, submit }: { entity: Entity; row?: Row; defaults?: Row; store: Store; close: () => void; submit: (data: Record<string, string | number>) => void }) {
-  function onSubmit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); const data = Object.fromEntries(new FormData(event.currentTarget).entries()) as Record<string, string>; const numeric = ["fee", "paidAmount", "durationWeeks", "capacity", "defaultClassMinutes", "amount"]; numeric.forEach((key) => { if (key in data) (data as Record<string, string | number>)[key] = Number(data[key]); }); submit(data); }
-  const title: Record<Entity, string> = { courses: "դասընթաց", students: "ուսանող", events: "օրացույցի գրառում", finance: "ֆինանսական գրառում", teachers: "դասավանդող", reminders: "հիշեցում" };
+  function onSubmit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); const data = Object.fromEntries(new FormData(event.currentTarget).entries()) as Record<string, string>; const numeric = ["fee", "paidAmount", "durationWeeks", "capacity", "defaultClassMinutes", "amount", "phaseOrder", "position", "required"]; numeric.forEach((key) => { if (key in data) (data as Record<string, string | number>)[key] = Number(data[key]); }); submit(data); }
+  const title: Record<Entity, string> = { courses: "դասընթաց", students: "ուսանող", events: "օրացույցի գրառում", finance: "ֆինանսական գրառում", teachers: "դասավանդող", reminders: "հիշեցում", checklistItems: "checklist-ի կետ" };
   return <div className="modal-backdrop" onMouseDown={(e) => { if (e.currentTarget === e.target) close(); }}><div className="modal"><div className="modal-head"><div><p>{row ? "ԽՄԲԱԳՐՈՒՄ" : "ՆՈՐ ԳՐԱՌՈՒՄ"}</p><h2>{row ? "Խմբագրել" : "Ստեղծել"} {title[entity]}</h2></div><button onClick={close}>×</button></div><form onSubmit={onSubmit}><EntityFields entity={entity} row={row ?? defaults} store={store} /><div className="modal-actions"><button type="button" className="secondary-button" onClick={close}>Չեղարկել</button><button className="primary-button" type="submit">Պահպանել</button></div></form></div></div>;
 }
 
 function EntityFields({ entity, row = {}, store }: { entity: Entity; row?: Row; store: Store }) {
+  if (entity === "checklistItems") return <><input type="hidden" name="courseId" value={row.courseId} /><div className="form-grid"><SelectField name="phase" label="Փուլ" value={row.phase ?? "setup"} options={checklistPhases} /><SelectField name="required" label="Տեսակ" value={row.required ?? 1} options={["1", "0"]} /></div><Field name="title" label="Կետի անվանում" value={row.title} required /><TextField name="description" label="Ինչ պետք է արվի" value={row.description} /><div className="form-grid"><Field name="owner" label="Պատասխանատու" value={row.owner} /><Field name="dueDate" label="Վերջնաժամկետ" type="date" value={row.dueDate} /></div><div className="form-grid"><SelectField name="status" label="Ստատուս" value={row.status ?? "open"} options={["open", "done"]} /><Field name="position" label="Հերթականություն" type="number" value={row.position ?? 1} /></div><input type="hidden" name="phaseOrder" value={checklistPhases.indexOf(String(row.phase ?? "setup")) + 1} /><TextField name="automation" label="Ավտոմատացման կանոն / նշում" value={row.automation} /></>;
   if (entity === "teachers") return <><Field name="name" label="Անուն, ազգանուն" value={row.name} required /><div className="form-grid"><Field name="specialty" label="Մասնագիտացում" value={row.specialty} /><Field name="phone" label="Հեռախոս" value={row.phone} /></div><Field name="email" label="Email" type="email" value={row.email} /><hr /><Field name="legalName" label="Ա/Ձ կամ իրավաբանական անուն" value={row.legalName} /><div className="form-grid"><Field name="taxId" label="ՀՎՀՀ" value={row.taxId} /><Field name="bankAccount" label="Հաշվեհամար" value={row.bankAccount} /></div><div className="form-grid"><Field name="fee" label="Հոնորար, ֏" type="number" value={row.fee ?? 0} /><Field name="paidAmount" label="Վճարված, ֏" type="number" value={row.paidAmount ?? 0} /></div><div className="form-grid"><SelectField name="paymentStatus" label="Վճարման ստատուս" value={row.paymentStatus ?? "unpaid"} options={["unpaid", "partial", "paid"]} /><SelectField name="status" label="Ստատուս" value={row.status ?? "active"} options={["active", "inactive"]} /></div></>;
   if (entity === "courses") return <><Field name="name" label="Դասընթացի անուն" value={row.name} required /><SelectLink name="teacherId" label="Դասավանդող" value={row.teacherId} rows={store.teachers} /><div className="form-grid thirds"><Field name="durationWeeks" label="Տևողություն, շաբաթ" type="number" value={row.durationWeeks ?? 6} /><Field name="capacity" label="Խմբի մեծություն" type="number" value={row.capacity ?? 10} /><Field name="defaultClassMinutes" label="Դաս, րոպե" type="number" value={row.defaultClassMinutes ?? 120} /></div><div className="form-grid"><Field name="startDate" label="Սկիզբ" type="date" value={row.startDate} /><Field name="endDate" label="Ավարտ" type="date" value={row.endDate} /></div><Field name="location" label="Դիֆոլթ վայր" value={row.location ?? "artmart studio"} /><SelectField name="status" label="Ստատուս" value={row.status ?? "planning"} options={["planning", "enrollment", "active", "completed", "paused"]} /><TextField name="program" label="Ծրագիր՝ դասերով և թեմաներով" value={row.program} /><TextField name="assignments" label="Առաջադրանքներ" value={row.assignments} /></>;
   if (entity === "students") return <><Field name="name" label="Անուն, ազգանուն" value={row.name} required /><div className="form-grid"><Field name="phone" label="Հեռախոս" value={row.phone} required /><Field name="email" label="Email" type="email" value={row.email} /></div><div className="form-grid"><Field name="passport" label="Անձնագիր" value={row.passport} /><Field name="instagram" label="Instagram" value={row.instagram} placeholder="@username" /></div><SelectLink name="courseId" label="Դասընթաց" value={row.courseId} rows={store.courses} /><SelectField name="status" label="Ստատուս" value={row.status ?? "enrolled"} options={["enrolled", "active", "completed", "inactive"]} /><TextField name="historyNote" label="Պատմություն / նշում" value={row.historyNote} /></>;
@@ -256,7 +314,7 @@ function EntityFields({ entity, row = {}, store }: { entity: Entity; row?: Row; 
 
 function Field({ name, label, value = "", type = "text", required, placeholder }: { name: string; label: string; value?: string | number; type?: string; required?: boolean; placeholder?: string }) { return <label>{label}<input name={name} type={type} defaultValue={value} required={required} placeholder={placeholder} /></label>; }
 function TextField({ name, label, value = "" }: { name: string; label: string; value?: string | number }) { return <label>{label}<textarea name={name} defaultValue={value} rows={3} /></label>; }
-function SelectField({ name, label, value, options }: { name: string; label: string; value: string | number; options: string[] }) { return <label>{label}<select name={name} defaultValue={String(value)}>{options.map((option) => <option key={option} value={option}>{labels[option] ?? option}</option>)}</select></label>; }
+function SelectField({ name, label, value, options }: { name: string; label: string; value: string | number; options: string[] }) { return <label>{label}<select name={name} defaultValue={String(value)}>{options.map((option) => <option key={option} value={option}>{option === "1" ? "Պարտադիր" : option === "0" ? "Ոչ պարտադիր" : labels[option] ?? option}</option>)}</select></label>; }
 function SelectLink({ name, label, value, rows, optional }: { name: string; label: string; value?: string | number; rows: Row[]; optional?: boolean }) { return <label>{label}<select name={name} defaultValue={String(value ?? "")}>{optional && <option value="">Չկապել</option>}{rows.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>; }
 function StatusSelect({ value, options, onChange }: { value: string; options: string[]; onChange: (v: string) => void }) { return <select className={`status-select ${value}`} value={value} onChange={(e) => onChange(e.target.value)}>{options.map((option) => <option key={option} value={option}>{labels[option] ?? option}</option>)}</select>; }
 function ToolbarFilter({ value, setValue, options }: { value: string; setValue: (v: string) => void; options: string[] }) { return <div className="segmented">{options.map((option) => <button key={option} className={value === option ? "selected" : ""} onClick={() => setValue(option)}>{option === "all" ? "Բոլորը" : labels[option] ?? option}</button>)}</div>; }

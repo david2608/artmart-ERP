@@ -7,6 +7,7 @@ const configs = {
   finance: { table: "finance_entries", fields: ["kind", "category", "amount", "date", "counterparty_type", "counterparty_id", "status", "note"] },
   events: { table: "calendar_events", fields: ["title", "course_id", "teacher_id", "start_at", "end_at", "location", "status", "sync_status"] },
   reminders: { table: "reminders", fields: ["title", "due_at", "repeat_rule", "linked_type", "linked_id", "status", "priority"] },
+  checklistItems: { table: "checklist_items", fields: ["course_id", "phase", "phase_order", "position", "title", "description", "owner", "due_date", "status", "required", "automation"] },
 } as const;
 
 type Entity = keyof typeof configs;
@@ -22,7 +23,65 @@ function normalize(row: Record<string, unknown>) { return Object.fromEntries(Obj
 
 function clean(entity: Entity, data: Record<string, unknown>) {
   const allowed = new Set<string>(configs[entity].fields);
-  return Object.fromEntries(Object.entries(data).map(([key, value]) => [snake(key), value]).filter(([key]) => allowed.has(key)));
+  const cleaned = Object.fromEntries(Object.entries(data).map(([key, value]) => [snake(key), value]).filter(([key]) => allowed.has(key)));
+  if (entity === "checklistItems" && typeof cleaned.phase === "string") cleaned.phase_order = ["setup", "launch", "delivery", "feedback", "closure"].indexOf(cleaned.phase) + 1;
+  return cleaned;
+}
+
+function checklistTemplate(courseId: string, durationWeeks: number) {
+  const base = [
+    ["setup", 1, "Վարպետը հաստատված է", "Անձնական, իրավաբանական և վճարման տվյալները լրացված են", "Դավիթ"],
+    ["setup", 1, "Ծրագիրը վերջնական է", "Թեմաները, դասերի քանակը և արդյունքը համաձայնեցված են", "Դավիթ + վարպետ"],
+    ["setup", 1, "Օրերը, ժամերը և վայրը հաստատված են", "Դասացուցակը պատրաստ է Calendar տեղափոխելու համար", "Դավիթ"],
+    ["setup", 1, "Գինը, տեղերը և հոնորարը հաստատված են", "Ուսման գինը, խմբի սահմանը և վճարման փուլերը ֆիքսված են", "Դավիթ"],
+    ["launch", 2, "Գրանցման էջը պատրաստ է", "Նկարագրությունը, ծրագիրը, գինը և գրանցման ձևը հրապարակված են", "Թիմ"],
+    ["launch", 2, "Գովազդը և հաղորդակցությունը մեկնարկել են", "Վիզուալները, տեքստերը և արշավի ժամկետները հաստատված են", "Մարքեթինգ"],
+    ["launch", 2, "Խումբը և վճարումները ստուգված են", "Գրանցվածների տվյալները և վճարման վիճակը ճշտված են", "Ադմին"],
+    ["delivery", 3, "Բոլոր դասերը Calendar-ում են", "Յուրաքանչյուր դաս ունի թեմա, ժամ, վայր և տևողություն", "Ադմին"],
+    ["delivery", 3, "Նյութերն ու առաջադրանքները պատրաստ են", "Դասերի նյութերը և նախապես պլանավորված առաջադրանքները կցված են", "Վարպետ"],
+    ["delivery", 3, "Մասնակցությունը գրանցվում է", "Յուրաքանչյուր դասից հետո նշվում են ներկաները և փոփոխությունները", "Ադմին"],
+    ["closure", 5, "Վարպետի վերջնական վճարումը կատարված է", "Հոնորարի մնացորդը փակված և գրանցված է Finance-ում", "Դավիթ"],
+    ["closure", 5, "Ուսանողների վճարումները փակված են", "Պարտքերը և չեկերը ստուգված են", "Ադմին"],
+    ["closure", 5, "Արդյունքները հավաքված և դասընթացը փակված է", "Աշխատանքները, վկայականները և ֆինանսական ամփոփումը պատրաստ են", "Թիմ"],
+  ] as const;
+  const feedbackCount = durationWeeks <= 6 ? 1 : durationWeeks <= 12 ? 2 : 3;
+  const feedback = Array.from({ length: feedbackCount }, (_, index) => [
+    "feedback", 4,
+    feedbackCount === 1 ? "Վերջնական feedback-ը հավաքված է" : index === feedbackCount - 1 ? "Վերջնական feedback-ը հավաքված է" : `Միջանկյալ feedback ${index + 1}-ը հավաքված է`,
+    "Հարցաթերթը ուղարկված է, արդյունքները դիտարկված են, խնդիրների համար task կա",
+    "Ադմին",
+  ] as const);
+  return [...base, ...feedback].map((item, index) => ({ courseId, phase: item[0], phaseOrder: item[1], position: index + 1, title: item[2], description: item[3], owner: item[4], dueDate: "", status: "open", required: 1, automation: "Ստեղծվել է դասընթացի workflow-ից" }));
+}
+
+async function ensureChecklistTable(db: Awaited<ReturnType<typeof getD1>>) {
+  await db.prepare(`CREATE TABLE IF NOT EXISTS checklist_items (
+    id text PRIMARY KEY NOT NULL,
+    course_id text NOT NULL,
+    phase text DEFAULT 'setup' NOT NULL,
+    phase_order integer DEFAULT 1 NOT NULL,
+    position integer DEFAULT 1 NOT NULL,
+    title text NOT NULL,
+    description text DEFAULT '' NOT NULL,
+    owner text DEFAULT '' NOT NULL,
+    due_date text DEFAULT '' NOT NULL,
+    status text DEFAULT 'open' NOT NULL,
+    required integer DEFAULT 1 NOT NULL,
+    automation text DEFAULT '' NOT NULL,
+    created_at text DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at text DEFAULT CURRENT_TIMESTAMP NOT NULL
+  )`).run();
+}
+
+async function ensureCourseChecklists(db: Awaited<ReturnType<typeof getD1>>) {
+  const courses = await db.prepare("SELECT id, duration_weeks FROM courses").all<{ id: string; duration_weeks: number }>();
+  const existing = await db.prepare("SELECT DISTINCT course_id FROM checklist_items").all<{ course_id: string }>();
+  const existingIds = new Set((existing.results ?? []).map((row) => row.course_id));
+  for (const course of courses.results ?? []) {
+    if (existingIds.has(course.id)) continue;
+    const items = checklistTemplate(course.id, Number(course.duration_weeks));
+    await db.batch(items.map((item) => db.prepare("INSERT INTO checklist_items (id, course_id, phase, phase_order, position, title, description, owner, due_date, status, required, automation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), item.courseId, item.phase, item.phaseOrder, item.position, item.title, item.description, item.owner, item.dueDate, item.status, item.required, item.automation)));
+  }
 }
 
 export async function GET(request: Request) {
@@ -30,7 +89,12 @@ export async function GET(request: Request) {
     const entity = entityFrom(request);
     if (!entity) return Response.json({ error: "Invalid entity" }, { status: 400 });
     const db = await getD1();
-    const result = await db.prepare(`SELECT * FROM ${configs[entity].table} ORDER BY created_at DESC`).all<Record<string, unknown>>();
+    if (entity === "checklistItems") {
+      await ensureChecklistTable(db);
+      await ensureCourseChecklists(db);
+    }
+    const order = entity === "checklistItems" ? "phase_order ASC, position ASC" : "created_at DESC";
+    const result = await db.prepare(`SELECT * FROM ${configs[entity].table} ORDER BY ${order}`).all<Record<string, unknown>>();
     return Response.json({ rows: (result.results ?? []).map(normalize) });
   } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "Unexpected error" }, { status: 500 }); }
 }
@@ -44,8 +108,14 @@ export async function POST(request: Request) {
     const columns = ["id", ...Object.keys(data)];
     const values = [id, ...Object.values(data)];
     const db = await getD1();
+    if (entity === "courses" || entity === "checklistItems") await ensureChecklistTable(db);
     await db.prepare(`INSERT INTO ${configs[entity].table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`).bind(...values).run();
     const row = await db.prepare(`SELECT * FROM ${configs[entity].table} WHERE id = ?`).bind(id).first<Record<string, unknown>>();
+    if (entity === "courses") {
+      const weeks = Number((data as Record<string, unknown>).duration_weeks ?? 6);
+      const items = checklistTemplate(id, weeks);
+      await db.batch(items.map((item) => db.prepare("INSERT INTO checklist_items (id, course_id, phase, phase_order, position, title, description, owner, due_date, status, required, automation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), item.courseId, item.phase, item.phaseOrder, item.position, item.title, item.description, item.owner, item.dueDate, item.status, item.required, item.automation)));
+    }
     return Response.json({ row: row ? normalize(row) : null }, { status: 201 });
   } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "Unexpected error" }, { status: 500 }); }
 }
@@ -60,6 +130,7 @@ export async function PATCH(request: Request) {
     if (!entries.length) return Response.json({ error: "No fields to update" }, { status: 400 });
     const set = entries.map(([key]) => `${key} = ?`).join(", ");
     const db = await getD1();
+    if (entity === "checklistItems") await ensureChecklistTable(db);
     await db.prepare(`UPDATE ${configs[entity].table} SET ${set}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(...entries.map(([, value]) => value), body.id).run();
     const row = await db.prepare(`SELECT * FROM ${configs[entity].table} WHERE id = ?`).bind(body.id).first<Record<string, unknown>>();
     return Response.json({ row: row ? normalize(row) : null });
@@ -72,6 +143,8 @@ export async function DELETE(request: Request) {
     const id = new URL(request.url).searchParams.get("id");
     if (!entity || !id) return Response.json({ error: "entity and id are required" }, { status: 400 });
     const db = await getD1();
+    if (entity === "courses" || entity === "checklistItems") await ensureChecklistTable(db);
+    if (entity === "courses") await db.prepare("DELETE FROM checklist_items WHERE course_id = ?").bind(id).run();
     await db.prepare(`DELETE FROM ${configs[entity].table} WHERE id = ?`).bind(id).run();
     return Response.json({ ok: true });
   } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "Unexpected error" }, { status: 500 }); }
