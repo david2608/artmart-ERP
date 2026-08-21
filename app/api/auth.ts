@@ -26,10 +26,9 @@ export async function ensureUsersTable() {
 export async function requireAppUser(request: Request) {
   const email = request.headers.get("oai-authenticated-user-email")?.trim().toLowerCase();
   if (!email) throw new Response("Authentication required", { status: 401 });
-  const db = await ensureUsersTable();
-  const user = await db.prepare("SELECT * FROM app_users WHERE lower(email) = ? AND status = 'active'").bind(email).first<Record<string, unknown>>();
-  if (!user) throw new Response("This account is not allowed", { status: 403 });
-  return { db, email, user };
+  const initial = INITIAL_USERS.find((user) => user.email === email);
+  if (!initial) throw new Response("This account is not allowed", { status: 403 });
+  return { db: await getD1(), email, user: { email, name: initial.name, role: "member", status: "active" } };
 }
 
 export function authError(error: unknown) {

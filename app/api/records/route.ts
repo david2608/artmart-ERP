@@ -1,5 +1,5 @@
 import { getD1 } from "../../../db/d1";
-import { authError, requireAppUser } from "../auth";
+import { authError, ensureUsersTable, requireAppUser } from "../auth";
 
 const configs = {
   teachers: { table: "teachers", fields: ["name", "specialty", "email", "phone", "legal_name", "tax_id", "bank_account", "fee", "paid_amount", "payment_status", "status"] },
@@ -95,8 +95,6 @@ async function ensureCourseChecklists(db: Awaited<ReturnType<typeof getD1>>) {
     const items = checklistTemplate(course.id, Number(course.duration_weeks), course.start_date);
     if (!existingIds.has(course.id)) {
       await db.batch(items.map((item) => db.prepare("INSERT INTO checklist_items (id, course_id, phase, phase_order, position, title, description, owner, due_date, status, required, automation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), item.courseId, item.phase, item.phaseOrder, item.position, item.title, item.description, item.owner, item.dueDate, item.status, item.required, item.automation)));
-    } else {
-      await db.batch(items.filter((item) => item.dueDate).map((item) => db.prepare("UPDATE checklist_items SET due_date = ? WHERE course_id = ? AND position = ? AND due_date = ''").bind(item.dueDate, course.id, item.position)));
     }
   }
 }
@@ -113,6 +111,7 @@ export async function GET(request: Request) {
     const entity = entityFrom(request);
     if (!entity) return Response.json({ error: "Invalid entity" }, { status: 400 });
     const { db } = await requireAppUser(request);
+    if (entity === "users") await ensureUsersTable();
     if (entity === "students" || entity === "finance") await removeDemoOperationalData(db);
     if (entity === "checklistItems") {
       await ensureChecklistTable(db);
@@ -133,6 +132,7 @@ export async function POST(request: Request) {
     const columns = ["id", ...Object.keys(data)];
     const values = [id, ...Object.values(data)];
     const { db, email } = await requireAppUser(request);
+    if (entity === "users") await ensureUsersTable();
     if (entity === "courses" || entity === "checklistItems") await ensureChecklistTable(db);
     await db.prepare(`INSERT INTO ${configs[entity].table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`).bind(...values).run();
     if (entity === "checklistItems") {
@@ -159,6 +159,7 @@ export async function PATCH(request: Request) {
     if (!entries.length) return Response.json({ error: "No fields to update" }, { status: 400 });
     const set = entries.map(([key]) => `${key} = ?`).join(", ");
     const { db, email } = await requireAppUser(request);
+    if (entity === "users") await ensureUsersTable();
     if (entity === "checklistItems") await ensureChecklistTable(db);
     await db.prepare(`UPDATE ${configs[entity].table} SET ${set}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(...entries.map(([, value]) => value), body.id).run();
     if (entity === "checklistItems") {
@@ -183,6 +184,7 @@ export async function DELETE(request: Request) {
     const id = new URL(request.url).searchParams.get("id");
     if (!entity || !id) return Response.json({ error: "entity and id are required" }, { status: 400 });
     const { db, email } = await requireAppUser(request);
+    if (entity === "users") await ensureUsersTable();
     if (entity === "courses" || entity === "checklistItems") await ensureChecklistTable(db);
     if (entity === "courses") await db.prepare("DELETE FROM checklist_items WHERE course_id = ?").bind(id).run();
     if (entity === "users" && String((await db.prepare("SELECT email FROM app_users WHERE id = ?").bind(id).first<{ email: string }>())?.email ?? "").toLowerCase() === "pedanyandavid@gmail.com") return Response.json({ error: "Owner cannot be removed" }, { status: 400 });
