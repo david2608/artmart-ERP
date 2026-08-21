@@ -139,8 +139,8 @@ export async function GET(request: Request) {
   try {
     const entity = entityFrom(request);
     if (!entity) return Response.json({ error: "Invalid entity" }, { status: 400 });
-    await ensureCleanStart(await getD1());
     const { db } = await requireAppUser(request);
+    await ensureCleanStart(db);
     if (entity === "users") await ensureUsersTable();
     if (entity === "students" || entity === "finance") await removeDemoOperationalData(db);
     if (entity === "checklistItems") {
