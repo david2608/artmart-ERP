@@ -1,4 +1,5 @@
 import { getD1 } from "../../../db/d1";
+import { authError, requireAppUser } from "../auth";
 
 const configs = {
   teachers: { table: "teachers", fields: ["name", "specialty", "email", "phone", "legal_name", "tax_id", "bank_account", "fee", "paid_amount", "payment_status", "status"] },
@@ -8,6 +9,7 @@ const configs = {
   events: { table: "calendar_events", fields: ["title", "course_id", "teacher_id", "start_at", "end_at", "location", "status", "sync_status"] },
   reminders: { table: "reminders", fields: ["title", "due_at", "repeat_rule", "linked_type", "linked_id", "status", "priority"] },
   checklistItems: { table: "checklist_items", fields: ["course_id", "phase", "phase_order", "position", "title", "description", "owner", "due_date", "status", "required", "automation"] },
+  users: { table: "app_users", fields: ["email", "name", "role", "status"] },
 } as const;
 
 type Entity = keyof typeof configs;
@@ -99,11 +101,19 @@ async function ensureCourseChecklists(db: Awaited<ReturnType<typeof getD1>>) {
   }
 }
 
+async function removeDemoOperationalData(db: Awaited<ReturnType<typeof getD1>>) {
+  await db.batch([
+    db.prepare("DELETE FROM students WHERE id IN ('s1','s2','s3','s4','s5','s6')"),
+    db.prepare("DELETE FROM finance_entries WHERE id IN ('f1','f2','f3','f4','f5','f6')"),
+  ]);
+}
+
 export async function GET(request: Request) {
   try {
     const entity = entityFrom(request);
     if (!entity) return Response.json({ error: "Invalid entity" }, { status: 400 });
-    const db = await getD1();
+    const { db } = await requireAppUser(request);
+    if (entity === "students" || entity === "finance") await removeDemoOperationalData(db);
     if (entity === "checklistItems") {
       await ensureChecklistTable(db);
       await ensureCourseChecklists(db);
@@ -111,7 +121,7 @@ export async function GET(request: Request) {
     const order = entity === "checklistItems" ? "phase_order ASC, position ASC" : "created_at DESC";
     const result = await db.prepare(`SELECT * FROM ${configs[entity].table} ORDER BY ${order}`).all<Record<string, unknown>>();
     return Response.json({ rows: (result.results ?? []).map(normalize) });
-  } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "Unexpected error" }, { status: 500 }); }
+  } catch (error) { return authError(error); }
 }
 
 export async function POST(request: Request) {
@@ -122,9 +132,13 @@ export async function POST(request: Request) {
     const id = crypto.randomUUID();
     const columns = ["id", ...Object.keys(data)];
     const values = [id, ...Object.values(data)];
-    const db = await getD1();
+    const { db, email } = await requireAppUser(request);
     if (entity === "courses" || entity === "checklistItems") await ensureChecklistTable(db);
     await db.prepare(`INSERT INTO ${configs[entity].table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`).bind(...values).run();
+    if (entity === "checklistItems") {
+      await ensureActivityTable(db);
+      await db.prepare("INSERT INTO task_activity (id, task_id, action, actor_email, details) VALUES (?, ?, 'created', ?, ?)").bind(crypto.randomUUID(), id, email, String(data.title ?? "")).run();
+    }
     const row = await db.prepare(`SELECT * FROM ${configs[entity].table} WHERE id = ?`).bind(id).first<Record<string, unknown>>();
     if (entity === "courses") {
       const weeks = Number((data as Record<string, unknown>).duration_weeks ?? 6);
@@ -132,7 +146,7 @@ export async function POST(request: Request) {
       await db.batch(items.map((item) => db.prepare("INSERT INTO checklist_items (id, course_id, phase, phase_order, position, title, description, owner, due_date, status, required, automation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), item.courseId, item.phase, item.phaseOrder, item.position, item.title, item.description, item.owner, item.dueDate, item.status, item.required, item.automation)));
     }
     return Response.json({ row: row ? normalize(row) : null }, { status: 201 });
-  } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "Unexpected error" }, { status: 500 }); }
+  } catch (error) { return authError(error); }
 }
 
 export async function PATCH(request: Request) {
@@ -144,12 +158,23 @@ export async function PATCH(request: Request) {
     const entries = Object.entries(clean(entity, body.data));
     if (!entries.length) return Response.json({ error: "No fields to update" }, { status: 400 });
     const set = entries.map(([key]) => `${key} = ?`).join(", ");
-    const db = await getD1();
+    const { db, email } = await requireAppUser(request);
     if (entity === "checklistItems") await ensureChecklistTable(db);
     await db.prepare(`UPDATE ${configs[entity].table} SET ${set}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(...entries.map(([, value]) => value), body.id).run();
+    if (entity === "checklistItems") {
+      await ensureActivityTable(db);
+      await db.prepare("INSERT INTO task_activity (id, task_id, action, actor_email, details) VALUES (?, ?, 'updated', ?, ?)").bind(crypto.randomUUID(), body.id, email, JSON.stringify(body.data)).run();
+    }
     const row = await db.prepare(`SELECT * FROM ${configs[entity].table} WHERE id = ?`).bind(body.id).first<Record<string, unknown>>();
+    if (entity === "reminders" && body.data.status === "done" && row && row.repeat_rule !== "once") {
+      const next = new Date(String(row.due_at));
+      if (row.repeat_rule === "daily") next.setDate(next.getDate() + 1);
+      if (row.repeat_rule === "weekly") next.setDate(next.getDate() + 7);
+      if (row.repeat_rule === "monthly") next.setMonth(next.getMonth() + 1);
+      await db.prepare("INSERT INTO reminders (id, title, due_at, repeat_rule, linked_type, linked_id, status, priority) VALUES (?, ?, ?, ?, ?, ?, 'open', ?)").bind(crypto.randomUUID(), row.title, next.toISOString().slice(0, 16), row.repeat_rule, row.linked_type, row.linked_id, row.priority).run();
+    }
     return Response.json({ row: row ? normalize(row) : null });
-  } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "Unexpected error" }, { status: 500 }); }
+  } catch (error) { return authError(error); }
 }
 
 export async function DELETE(request: Request) {
@@ -157,10 +182,20 @@ export async function DELETE(request: Request) {
     const entity = entityFrom(request);
     const id = new URL(request.url).searchParams.get("id");
     if (!entity || !id) return Response.json({ error: "entity and id are required" }, { status: 400 });
-    const db = await getD1();
+    const { db, email } = await requireAppUser(request);
     if (entity === "courses" || entity === "checklistItems") await ensureChecklistTable(db);
     if (entity === "courses") await db.prepare("DELETE FROM checklist_items WHERE course_id = ?").bind(id).run();
+    if (entity === "users" && String((await db.prepare("SELECT email FROM app_users WHERE id = ?").bind(id).first<{ email: string }>())?.email ?? "").toLowerCase() === "pedanyandavid@gmail.com") return Response.json({ error: "Owner cannot be removed" }, { status: 400 });
     await db.prepare(`DELETE FROM ${configs[entity].table} WHERE id = ?`).bind(id).run();
+    if (entity === "checklistItems") { await ensureActivityTable(db); await db.prepare("INSERT INTO task_activity (id, task_id, action, actor_email, details) VALUES (?, ?, 'deleted', ?, '')").bind(crypto.randomUUID(), id, email).run(); }
     return Response.json({ ok: true });
-  } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "Unexpected error" }, { status: 500 }); }
+  } catch (error) { return authError(error); }
+}
+
+async function ensureActivityTable(db: Awaited<ReturnType<typeof getD1>>) {
+  await db.prepare(`CREATE TABLE IF NOT EXISTS task_activity (
+    id text PRIMARY KEY NOT NULL, task_id text NOT NULL, action text NOT NULL,
+    actor_email text NOT NULL, details text DEFAULT '' NOT NULL,
+    created_at text DEFAULT CURRENT_TIMESTAMP NOT NULL
+  )`).run();
 }
