@@ -113,14 +113,18 @@ export default function Home() {
   const [mobileNav, setMobileNav] = useState(false);
   const [toast, setToast] = useState("");
   const [accessError, setAccessError] = useState<"signin" | "forbidden" | "load" | "">("");
+  const [currentUser, setCurrentUser] = useState<Row | null>(null);
 
   useEffect(() => {
     let alive = true;
-    Promise.all((Object.keys(emptyStore) as Entity[]).map(async (entity) => {
-      const response = await fetch(`/api/records?entity=${entity}`);
-      if (!response.ok) throw new Error(String(response.status));
-      return [entity, (await response.json()).rows as Row[]] as const;
-    })).then((parts) => { if (alive) { setStore(Object.fromEntries(parts) as Store); setAccessError(""); } }).catch((error) => { if (alive) setAccessError(error instanceof Error && error.message === "401" ? "signin" : error instanceof Error && error.message === "403" ? "forbidden" : "load"); });
+    Promise.all([
+      fetch("/api/me").then(async (response) => { if (!response.ok) throw new Error(String(response.status)); return (await response.json()).user as Row; }),
+      Promise.all((Object.keys(emptyStore) as Entity[]).map(async (entity) => {
+        const response = await fetch(`/api/records?entity=${entity}`);
+        if (!response.ok) throw new Error(String(response.status));
+        return [entity, (await response.json()).rows as Row[]] as const;
+      })),
+    ]).then(([user, parts]) => { if (alive) { setCurrentUser(user); setStore(Object.fromEntries(parts) as Store); setAccessError(""); } }).catch((error) => { if (alive) setAccessError(error instanceof Error && error.message === "401" ? "signin" : error instanceof Error && error.message === "403" ? "forbidden" : "load"); });
     return () => { alive = false; };
   }, []);
 
@@ -163,14 +167,14 @@ export default function Home() {
 
   const quickEntity: Entity = view === "students" ? "students" : view === "calendar" ? "events" : view === "finance" ? "finance" : view === "teachers" ? "teachers" : view === "reminders" ? "reminders" : view === "users" ? "users" : "courses";
   const selectedCourse = store.courses.find((course) => course.id === selectedCourseId);
-  const heading = view === "courseDetail" && selectedCourse ? [String(selectedCourse.name), "Դասընթացի ամբողջական կառավարում և կապված տվյալներ։"] : pageTitles[view];
+  const heading = view === "courseDetail" && selectedCourse ? [String(selectedCourse.name), "Դասընթացի ամբողջական կառավարում և կապված տվյալներ։"] : view === "dashboard" ? [`Բարի օր, ${currentUser?.name || ""}`, pageTitles.dashboard[1]] : pageTitles[view];
 
   if (accessError) return <AccessScreen mode={accessError} />;
   return <div className="app-shell">
     <aside className={`sidebar ${mobileNav ? "sidebar-open" : ""}`}>
       <div className="brand"><span className="brand-mark">a</span><span>artmart<span className="brand-os">OS</span></span></div>
       <nav className="main-nav" aria-label="Գլխավոր նավիգացիա"><p className="nav-label">ԱՇԽԱՏԱՆՔԱՅԻՆ ՏԱՐԱԾՔ</p>{nav.map((item) => <button key={item.id} className={`nav-item ${view === item.id || (view === "courseDetail" && item.id === "courses") ? "active" : ""}`} onClick={() => go(item.id)}><span className="nav-icon">{item.mark}</span>{item.label}{item.id === "reminders" && <span className="nav-count">{store.reminders.filter((r) => r.status === "open").length}</span>}</button>)}</nav>
-      <div className="sidebar-bottom"><div className="integration-mini"><span>G</span><div><b>Google Calendar</b><small>Հաջորդ ինտեգրում</small></div><i>Պլան</i></div><div className="profile-row"><div className="avatar dark">ԴՊ</div><div><b>Դավիթ Պեդանյան</b><small>Founder · Admin</small></div><span className="more">•••</span></div></div>
+      <div className="sidebar-bottom"><div className="integration-mini"><span>G</span><div><b>Google Calendar</b><small>Հաջորդ ինտեգրում</small></div><i>Պլան</i></div><div className="profile-row"><div className="avatar dark">{initials(String(currentUser?.name || currentUser?.email || "OS"))}</div><div><b>{currentUser?.name || currentUser?.email}</b><small>{labels[String(currentUser?.role)] || "Անդամ"}</small></div><a className="more" href="/signout-with-chatgpt?return_to=/" title="Դուրս գալ">↗</a></div></div>
     </aside>
 
     <main className="content">
