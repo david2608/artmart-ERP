@@ -1,6 +1,11 @@
 import { getD1 } from "../../db/d1";
 
 export const OWNER_EMAIL = "pedanyandavid@gmail.com";
+const INITIAL_USERS = [
+  { email: OWNER_EMAIL, name: "Դավիթ" },
+  { email: "rozapedanyan@gmail.com", name: "Ռոզա" },
+  { email: "dianaalmastyandiana@gmail.com", name: "Դիանա" },
+] as const;
 
 export async function ensureUsersTable() {
   const db = await getD1();
@@ -13,8 +18,8 @@ export async function ensureUsersTable() {
     created_at text DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at text DEFAULT CURRENT_TIMESTAMP NOT NULL
   )`).run();
-  await db.prepare("INSERT OR IGNORE INTO app_users (id, email, name, role, status) VALUES (?, ?, ?, 'member', 'active')")
-    .bind(crypto.randomUUID(), OWNER_EMAIL, "Դավիթ").run();
+  await db.batch(INITIAL_USERS.map((user) => db.prepare("INSERT OR IGNORE INTO app_users (id, email, name, role, status) VALUES (?, ?, ?, 'member', 'active')")
+    .bind(crypto.randomUUID(), user.email, user.name)));
   return db;
 }
 
