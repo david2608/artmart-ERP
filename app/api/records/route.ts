@@ -106,11 +106,41 @@ async function removeDemoOperationalData(db: Awaited<ReturnType<typeof getD1>>) 
   ]);
 }
 
+async function ensureCleanStart(db: Awaited<ReturnType<typeof getD1>>) {
+  await db.prepare(`CREATE TABLE IF NOT EXISTS app_meta (
+    key text PRIMARY KEY NOT NULL,
+    value text DEFAULT '' NOT NULL,
+    updated_at text DEFAULT CURRENT_TIMESTAMP NOT NULL
+  )`).run();
+  const claim = await db.prepare("INSERT OR IGNORE INTO app_meta (key, value) VALUES ('clean_start_v1', 'running')").run();
+  if (Number(claim.meta.changes ?? 0) !== 1) return;
+  await ensureChecklistTable(db);
+  await ensureActivityTable(db);
+  await db.prepare(`CREATE TABLE IF NOT EXISTS task_files (
+    id text PRIMARY KEY NOT NULL, task_id text NOT NULL, object_key text NOT NULL,
+    filename text NOT NULL, content_type text DEFAULT '' NOT NULL, size integer DEFAULT 0 NOT NULL,
+    uploaded_by text NOT NULL, created_at text DEFAULT CURRENT_TIMESTAMP NOT NULL
+  )`).run();
+  await db.batch([
+    db.prepare("DELETE FROM task_files"),
+    db.prepare("DELETE FROM task_activity"),
+    db.prepare("DELETE FROM checklist_items"),
+    db.prepare("DELETE FROM reminders"),
+    db.prepare("DELETE FROM calendar_events"),
+    db.prepare("DELETE FROM finance_entries"),
+    db.prepare("DELETE FROM students"),
+    db.prepare("DELETE FROM courses"),
+    db.prepare("DELETE FROM teachers"),
+  ]);
+  await db.prepare("UPDATE app_meta SET value = 'done', updated_at = CURRENT_TIMESTAMP WHERE key = 'clean_start_v1'").run();
+}
+
 export async function GET(request: Request) {
   try {
     const entity = entityFrom(request);
     if (!entity) return Response.json({ error: "Invalid entity" }, { status: 400 });
     const { db } = await requireAppUser(request);
+    await ensureCleanStart(db);
     if (entity === "users") await ensureUsersTable();
     if (entity === "students" || entity === "finance") await removeDemoOperationalData(db);
     if (entity === "checklistItems") {
